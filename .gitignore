@@ -1,0 +1,10 @@
+.venv/
+.local/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+debug.log
+outputs/
+/*.mp4
+/*.png
