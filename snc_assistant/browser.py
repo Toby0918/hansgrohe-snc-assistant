@@ -72,6 +72,11 @@ class BrowserSession:
         incoming_root.mkdir(parents=True, exist_ok=True)
         return Path(self._call('export', incoming=str(incoming_root)))
 
+    def export_detail(self, incoming_root: Path) -> Path:
+        incoming_root = Path(incoming_root).resolve()
+        incoming_root.mkdir(parents=True, exist_ok=True)
+        return Path(self._call('export', mode='detail', incoming=str(incoming_root)))
+
     def _terminate(self):
         if self._process:
             process, self._process = self._process, None

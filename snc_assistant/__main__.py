@@ -6,14 +6,20 @@ import webbrowser
 from pathlib import Path
 
 from .workbook import ProcessingError, process_export
+from .detail import process_detail_export
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Hansgrohe SNC 发货清单助手')
+    parser = argparse.ArgumentParser(description='Hansgrohe SNC 周表与发货清单助手')
+    parser.add_argument('--mode', choices=('due_list', 'detail'), default='due_list')
     parser.add_argument('--source', type=Path, help='处理已有的 .xlsx 导出（离线模式）')
     parser.add_argument('--start', help='开始发货日 YYYY-MM-DD')
     parser.add_argument('--end', help='结束发货日 YYYY-MM-DD')
     parser.add_argument('--output', type=Path, help='结果保存目录')
+    parser.add_argument('--location', default='DE01', help='Detail 客户地点')
+    parser.add_argument('--check-date', help='Detail 核对日期（不裁剪周表）')
+    parser.add_argument('--previous', type=Path, help='上一份 Detail 原始导出，用于变化比较')
+    parser.add_argument('--expected-products', type=int, help='SNC 查询的目标料号总数')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--portal-url', default='https://portal1.hansgrohe.com/')
@@ -23,10 +29,17 @@ def main():
     tempfile.tempdir = str(local / 'tmp')
     os.environ['TEMP'] = os.environ['TMP'] = tempfile.tempdir
     if args.source:
-        if not all((args.start, args.end, args.output)):
+        if not args.output:
+            parser.error('离线模式需要 --output。')
+        if args.mode == 'due_list' and not all((args.start, args.end)):
             parser.error('离线模式需要 --start、--end 和 --output。')
         try:
-            result = process_export(args.source, args.output, args.start, args.end)
+            if args.mode == 'detail':
+                result = process_detail_export(args.source, args.output, location=args.location,
+                                               check_date=args.check_date, previous=args.previous,
+                                               expected_products=args.expected_products)
+            else:
+                result = process_export(args.source, args.output, args.start, args.end)
             print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
             return 0
         except ProcessingError as error:
