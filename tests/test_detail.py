@@ -24,6 +24,21 @@ def make_detail(path, products=('000123', '000124'), periods=('Initial', 'W:44.2
 
 
 class DetailTests(unittest.TestCase):
+    def test_this_release_rejects_a_non_de01_target(self):
+        from snc_assistant.detail import process_detail_export
+        from snc_assistant.workbook import ProcessingError
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = make_detail(root / 'other-location.xlsx')
+            book = load_workbook(source)
+            for row in book.active:
+                if row[0].value == 'DE01':
+                    row[0].value = 'DE02'
+            book.save(source)
+            book.close()
+            with self.assertRaisesRegex(ProcessingError, 'DE01'):
+                process_detail_export(source, root / 'out', location='DE02', expected_products=2)
+
     def test_full_grid_is_preserved_and_stock_is_read_directly(self):
         from snc_assistant.detail import process_detail_export
         with tempfile.TemporaryDirectory() as folder:

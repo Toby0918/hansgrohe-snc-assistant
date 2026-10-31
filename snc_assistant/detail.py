@@ -299,8 +299,8 @@ def _save_verified(book, output):
 
 
 def validate_detail_options(location, check_date, expected_products):
-    if not isinstance(location, str) or not re.fullmatch(r'[A-Z]{2}\d{2}', location):
-        raise ProcessingError('请输入明确的客户地点，例如 DE01。')
+    if location != 'DE01':
+        raise ProcessingError('本阶段 Detail 客户地点限定为 DE01。')
     try:
         if check_date and (not isinstance(check_date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', check_date)):
             raise ValueError

@@ -1,4 +1,7 @@
-# Hansgrohe SNC 发货清单助手
+# Hansgrohe SNC 周表与发货清单助手
+
+2026-10-31 新增 Detail 基础入口：完整周表留档、库存风险核对和两份原始快照比较，支持本地文件或从 SNC 导出。使用方法及边界见 [Detail 基础版说明](docs/detail-basics.md)。成本比较与尚未确认的补货算法作为后续辅助功能。页面默认 Detail；以下历史 Due List 流程仍可在页面中选择使用。
+
 
 在 Windows 上从 SNC 的 **Due List for Planned Receipts (SMI)** 清单导出表格，按 **Shipping Date** 的显示日期筛选，生成保留明细的 Excel 文件。
 

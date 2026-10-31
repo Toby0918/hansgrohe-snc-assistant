@@ -9,6 +9,7 @@ const path = require('node:path');
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 980 } });
+    page.setDefaultTimeout(5000);
     const failures = [];
     page.on('pageerror', error => failures.push(error.message));
     const html = (await fs.readFile('snc_assistant/web/index.html', 'utf8')).replaceAll('__TOKEN__', 'test-token');
@@ -48,6 +49,8 @@ const path = require('node:path');
     assert.equal(await page.locator('#match-count').textContent(), '53');
     assert.match(await page.locator('#result-note').textContent(), /1.*问题/);
     await page.screenshot({ path: '.local/ui-detail-desktop.png', fullPage: true });
+    await page.locator('#expected-products').fill('0');
+    await page.locator('#location').fill('INVALID');
     await page.locator('#mode').selectOption('due_list');
     await page.locator('#source-kind').selectOption('browser');
     await page.locator('#start').fill('2026-10-26');

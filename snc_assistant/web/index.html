@@ -49,6 +49,9 @@ function updateMode() {
   $('prepare').textContent = detail ? '人工登录后，进入 Detail/Grid，查询全部目标料号并展开所需指标。' : '人工登录后，进入 Due List for Planned Receipts (SMI)，选择查询条件并完成查询。';
   $('rules').textContent = detail ? '直接读取 Projected Stock 和库存上下限，识别低于下限、负库存、超过上限及边界值。数据异常的料号单独暂停。差额是核对参考，不构成补货建议。' : '按 Shipping Date 显示日期筛选，保留原时间，不转换时区。同料号多条记录分别保留，不合并。零结果也会生成带表头的清单。';
   for (const input of document.querySelectorAll('input, select, button')) input.disabled = busy;
+  for (const id of ['detail-fields', 'due-fields', 'local-source', 'browser-source']) {
+    if ($(id).hidden) for (const input of $(id).querySelectorAll('input, select, button')) input.disabled = true;
+  }
 }
 function showError(message) {actionError = message; $('status').className = 'status error'; $('status').textContent = message; $('result').hidden = true}
 async function refresh() {

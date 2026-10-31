@@ -58,9 +58,14 @@ async function exportList(args) {
   if (matches.length !== 1) throw new Error(`请在助手窗口登录并进入唯一的${view}页，完成查询后再运行。`);
   const { page, frame } = matches[0];
   if ((await visible(frame.locator('[aria-busy="true"]'))).length) throw new Error('清单仍在加载，请等查询完成后再运行。');
-  let controls = await visible(frame.getByRole('button', { name: /^Export\s*$/i }));
-  if (!controls.length) controls = await visible(frame.getByTitle('Export', { exact: true }));
-  if (!controls.length) controls = await visible(frame.getByText('Export', { exact: true }));
+  const exportCandidates = frame.getByRole('button', { name: /^Export\s*$/i })
+    .or(frame.getByTitle('Export', { exact: true }))
+    .or(frame.getByText('Export', { exact: true })).filter({ visible: true });
+  // The union deduplicates the same DOM element. A caption nested inside its
+  // own export button is one control; distinct controls remain ambiguous.
+  const roots = await exportCandidates.evaluateAll(nodes => nodes.map(node =>
+    !nodes.some(other => other !== node && other.contains(node))));
+  const controls = (await exportCandidates.all()).filter((_, index) => roots[index]);
   if (controls.length !== 1) throw new Error(`无法唯一定位${view}的 Export 控件，页面布局需要适配。`);
   const folder = path.join(args.incoming, randomUUID());
   await fs.mkdir(folder, { recursive: true });

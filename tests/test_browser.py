@@ -21,7 +21,7 @@ def make_file_portal(root: Path, source: Path, wrong=False):
     return page.as_uri()
 
 
-def make_detail_portal(root: Path, source: Path, ambiguous=False, no_menu=False):
+def make_detail_portal(root: Path, source: Path, ambiguous=False, no_menu=False, mixed=False):
     import html
     payload = base64.b64encode(source.read_bytes()).decode()
     frame = f'''<h1>Min/Max Replenishment Details</h1><h2>Key Figures</h2>
@@ -33,12 +33,28 @@ def make_detail_portal(root: Path, source: Path, ambiguous=False, no_menu=False)
         frame = frame.replace("setTimeout(()=>document.querySelector('a').hidden=false,1800)", "void 0")
     if ambiguous:
         frame += '<span title="Export">another export</span>'
-    page = root / ('detail-ambiguous.html' if ambiguous else 'detail-no-menu.html' if no_menu else 'detail.html')
+    if mixed:
+        frame += '<button onclick="setTimeout(()=>document.querySelector(\'a\').hidden=false,1800)">Export</button>'
+    page = root / ('detail-mixed.html' if mixed else 'detail-ambiguous.html' if ambiguous else 'detail-no-menu.html' if no_menu else 'detail.html')
     page.write_text(f'<title>Detail local fixture</title><iframe srcdoc="{html.escape(frame, quote=True)}"></iframe>', encoding='utf-8')
     return page.as_uri()
 
 
 class BrowserTests(unittest.TestCase):
+    def test_export_ambiguity_is_rejected_across_different_control_types(self):
+        from snc_assistant.browser import BrowserSession
+        from tests.test_detail import make_detail
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = make_detail(root / 'grid.xlsx')
+            browser = BrowserSession(root / 'profile', make_detail_portal(root, source, mixed=True), channel=None, headless=True)
+            try:
+                browser.open()
+                with self.assertRaisesRegex(RuntimeError, '唯一'):
+                    browser.export_detail(root / 'incoming')
+            finally:
+                browser.close()
+
     def test_detail_sap_icon_and_delayed_menu_export_only_downloads_excel(self):
         from snc_assistant.browser import BrowserSession
         from tests.test_detail import make_detail
