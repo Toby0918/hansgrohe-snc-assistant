@@ -20,6 +20,7 @@ class Controller:
     def __init__(self, local_dir: Path, **browser_options):
         self.local_dir = Path(local_dir)
         self.local_dir.mkdir(parents=True, exist_ok=True)
+        self.download_dir = (self.local_dir / 'downloads').resolve()
         self.settings_file = self.local_dir / 'settings.json'
         try:
             output_dir = json.loads(self.settings_file.read_text(encoding='utf-8')).get('output_dir', '')
@@ -131,6 +132,7 @@ class Controller:
         root.attributes('-topmost', True)
         try:
             return filedialog.askopenfilename(title='选择 SNC 原始 Excel 导出', parent=root,
+                                              initialdir=self.download_dir if self.download_dir.is_dir() else None,
                                               filetypes=[('Excel 导出', '*.xlsx')])
         finally:
             root.destroy()
@@ -210,6 +212,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(200, {'path': controller.choose_directory()})
             elif self.path == '/api/choose-file':
                 self._respond(200, {'path': controller.choose_file()})
+            elif self.path == '/api/open-downloads':
+                if os.name != 'nt':
+                    raise ProcessingError(f'请打开下载目录：{controller.download_dir}')
+                controller.download_dir.mkdir(parents=True, exist_ok=True)
+                os.startfile(controller.download_dir)
+                self._respond(200, {'opened': True})
             elif self.path in {'/api/open-folder', '/api/open-result'}:
                 result = controller.state().get('result')
                 if not result:

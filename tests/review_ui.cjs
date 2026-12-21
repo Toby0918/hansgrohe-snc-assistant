@@ -39,6 +39,7 @@ const path = require('node:path');
     assert.equal(await page.locator('#mode').inputValue(), 'detail');
     await page.locator('#source-kind').selectOption('local');
     await page.locator('#source-path').fill('D:\\Sources\\grid.xlsx');
+    assert.equal(await page.locator('#check-date').inputValue(), '');
     await page.locator('#check-date').fill('2026-10-26');
     await page.locator('#run').click();
     await page.locator('#result').waitFor({ state: 'visible' });

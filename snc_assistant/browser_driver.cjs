@@ -7,6 +7,22 @@ const { randomUUID } = require('node:crypto');
 const readline = require('node:readline');
 let context = null;
 let target = null;
+let manualDownloads;
+let automatedDownloads;
+let downloadSession;
+let downloadSessionPage;
+
+async function downloadBehavior(page, automated) {
+  if (!downloadSessionPage || downloadSessionPage.isClosed()) {
+    downloadSession = await context.newCDPSession(page);
+    downloadSessionPage = page;
+  }
+  await downloadSession.send('Browser.setDownloadBehavior', {
+    behavior: automated ? 'allowAndName' : 'allow',
+    downloadPath: automated ? automatedDownloads : manualDownloads,
+    eventsEnabled: automated,
+  });
+}
 
 function trustedFrame(frame) {
   let candidate = frame;
@@ -24,6 +40,24 @@ async function visible(locator) {
   return result;
 }
 
+async function confirmExcelExport(page) {
+  const confirmations = [];
+  for (const frame of page.frames().filter(trustedFrame)) {
+    const warnings = await visible(frame.getByText(/\btable cells are to be exported\b/i));
+    for (const warning of warnings) {
+      // SAP renders this prompt in the page. Scope OK to the warning's own container.
+      const dialog = warning.locator('xpath=ancestor-or-self::*[contains(., "Do you want to continue?") and contains(., "Export to Microsoft Excel")][1]');
+      if (!await dialog.getByText('Export to Microsoft Excel', { exact: true }).first().isVisible()) continue;
+      const ok = await visible(dialog.getByText('OK', { exact: true }));
+      const cancel = await visible(dialog.getByText('Cancel', { exact: true }));
+      if (ok.length === 1 && cancel.length === 1) confirmations.push(ok[0]);
+    }
+  }
+  if (confirmations.length !== 1) return false;
+  await confirmations[0].click({ timeout: 3000 });
+  return true;
+}
+
 async function openBrowser(args) {
   if (context) {
     const pages = context.pages();
@@ -32,11 +66,17 @@ async function openBrowser(args) {
     context = null;
   }
   target = new URL(args.url);
+  manualDownloads = args.downloads;
+  automatedDownloads = path.join(args.profile, 'automation-downloads');
+  await fs.mkdir(automatedDownloads, { recursive: true });
+  downloadSessionPage = null;
   context = await chromium.launchPersistentContext(args.profile, {
     channel: args.channel || undefined, headless: args.headless,
-    acceptDownloads: true, viewport: null, timeout: 20000,
+    acceptDownloads: true, downloadsPath: automatedDownloads, viewport: null, timeout: 20000,
   });
   const page = context.pages()[0] || await context.newPage();
+  try { await downloadBehavior(page, false); }
+  catch (error) { await context.close(); context = null; throw error; }
   try { await page.goto(args.url, { waitUntil: 'domcontentloaded', timeout: 30000 }); }
   catch { throw new Error('SNC 页面暂时无法打开，请在已打开的窗口检查网络或登录地址后重试。'); }
   return true;
@@ -84,18 +124,32 @@ async function exportList(args) {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (choices.length !== 1) throw new Error(choices.length ? 'Excel 导出菜单有多个匹配项，无法确定本次导出。' : 'Export 菜单未出现 Export to Microsoft Excel；未点击其他操作，请检查页面。');
-    const pending = page.waitForEvent('download', { timeout: 45000 });
-    pending.catch(() => {});
-    await choices[0].click({ timeout: 10000 });
-    const download = await pending;
-    if (await download.failure()) throw new Error('本次下载失败。');
-    const name = path.basename(download.suggestedFilename()) || 'export.xlsx';
-    const filename = path.join(folder, name);
-    await download.saveAs(filename);
-    if (!(await fs.stat(filename)).size) throw new Error('本次下载为空。');
-    return filename;
+    try {
+      // Only an assistant-triggered export needs Playwright's temporary UUID file.
+      await downloadBehavior(page, true);
+      const pending = page.waitForEvent('download', { timeout: 150000 });
+      pending.catch(() => {});
+      await choices[0].click({ timeout: 10000 });
+      let download;
+      while (!download) {
+        download = await Promise.race([pending, new Promise(resolve => setTimeout(resolve, 300))]);
+        if (!download && await confirmExcelExport(page)) {
+          download = await pending;
+        }
+      }
+      if (await download.failure()) throw new Error('本次下载失败。');
+      const name = path.basename(download.suggestedFilename()) || 'export.xlsx';
+      const filename = path.join(folder, name);
+      await download.saveAs(filename);
+      if (!(await fs.stat(filename)).size) throw new Error('本次下载为空。');
+      return filename;
+    } finally {
+      // The user may export manually after an automatic attempt, including a failed one.
+      const [remainingPage] = context.pages();
+      if (remainingPage) await downloadBehavior(remainingPage, false);
+    }
   } catch (error) {
-    if (error.name === 'TimeoutError') throw new Error(`${view}导出超时，未取得本次完整下载。请检查查询结果及导出菜单。`);
+    if (error.name === 'TimeoutError') throw new Error(`${view}导出超时，未取得本次完整下载。请检查 SNC 是否仍显示 Excel 导出确认框；可在 SNC 手动导出并导入本地文件。`);
     throw error;
   }
 }

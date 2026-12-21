@@ -159,9 +159,11 @@ class AppTests(unittest.TestCase):
 
                 with self.assertRaises(HTTPError) as error:
                     request('/api/browser', {}, token_value='invalid')
+                error.exception.close()
                 self.assertEqual(error.exception.code, 403)
                 with self.assertRaises(HTTPError) as error:
                     request('/api/browser', {}, origin='https://untrusted.example')
+                error.exception.close()
                 self.assertEqual(error.exception.code, 403)
 
                 def finished():
@@ -182,6 +184,7 @@ class AppTests(unittest.TestCase):
                 self.assertTrue(Path(state['result']['output_file']).is_file())
                 with self.assertRaises(HTTPError) as error:
                     request('/api/run', {'start': '2026-10-27', 'end': '2026-10-26', 'output_dir': str(root / 'out')})
+                error.exception.close()
                 self.assertEqual(error.exception.code, 400)
             finally:
                 server.shutdown()

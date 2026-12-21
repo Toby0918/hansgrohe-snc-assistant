@@ -4,7 +4,7 @@ Issues and specs live in GitHub Issues. Use the gh CLI.
 
 ## Repository
 
-Repository: `Toby0918/hansgrohe-snc-assistant` (private).
+Repository: `Toby0918/hansgrohe-snc-assistant` (public).
 URL: https://github.com/Toby0918/hansgrohe-snc-assistant
 The `origin` remote uses HTTPS.
 
