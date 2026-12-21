@@ -14,6 +14,44 @@ from tests.test_workbook import make_export
 
 
 class AppTests(unittest.TestCase):
+    def test_detail_local_import_and_download_have_verified_results(self):
+        from snc_assistant.app import Controller
+        from snc_assistant.workbook import ProcessingError
+        from tests.test_browser import make_detail_portal
+        from tests.test_detail import make_detail
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = make_detail(root / 'grid.xlsx')
+            controller = Controller(root / 'local', portal_url=make_detail_portal(root, source), channel=None, headless=True)
+            def finished():
+                deadline = time.monotonic() + 25
+                while time.monotonic() < deadline:
+                    state = controller.state()
+                    if not state['busy']:
+                        return state
+                    time.sleep(.05)
+                self.fail('Detail task did not finish')
+            options = dict(mode='detail', location='DE01', check_date='2026-10-26',
+                           output_dir=str(root / 'out'), expected_products=2)
+            try:
+                controller.submit('run', {**options, 'source': str(source)})
+                state = finished()
+                self.assertEqual(state['stage'], 'success', state['message'])
+                self.assertEqual(state['result']['product_count'], 2)
+                self.assertEqual(state['result']['bucket_count'], 3)
+                self.assertEqual(Path(state['result']['source_copy']).read_bytes(), source.read_bytes())
+                with self.assertRaisesRegex(ProcessingError, '总料号数'):
+                    controller.submit('run', {**options, 'expected_products': None})
+                self.assertFalse(controller.state()['busy'])
+                controller.submit('browser', {})
+                self.assertEqual(finished()['stage'], 'ready')
+                controller.submit('run', options)
+                state = finished()
+                self.assertEqual(state['stage'], 'success', state['message'])
+                self.assertTrue(Path(state['result']['output_file']).exists())
+            finally:
+                controller.close()
+
     def test_http_protocol_authentication_without_tcp_transport(self):
         from snc_assistant.app import Handler, create_server
 
@@ -121,9 +159,11 @@ class AppTests(unittest.TestCase):
 
                 with self.assertRaises(HTTPError) as error:
                     request('/api/browser', {}, token_value='invalid')
+                error.exception.close()
                 self.assertEqual(error.exception.code, 403)
                 with self.assertRaises(HTTPError) as error:
                     request('/api/browser', {}, origin='https://untrusted.example')
+                error.exception.close()
                 self.assertEqual(error.exception.code, 403)
 
                 def finished():
@@ -144,6 +184,7 @@ class AppTests(unittest.TestCase):
                 self.assertTrue(Path(state['result']['output_file']).is_file())
                 with self.assertRaises(HTTPError) as error:
                     request('/api/run', {'start': '2026-10-27', 'end': '2026-10-26', 'output_dir': str(root / 'out')})
+                error.exception.close()
                 self.assertEqual(error.exception.code, 400)
             finally:
                 server.shutdown()

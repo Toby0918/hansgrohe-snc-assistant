@@ -1,20 +1,94 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SNC 发货清单助手</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SNC 周表与发货清单助手</title>
 <style>
 :root{font-family:Segoe UI,Microsoft YaHei,sans-serif;color:#183b43;background:#f3f5f2;font-size:15px}*{box-sizing:border-box}body{margin:0}header{background:#163a47;color:white;padding:27px max(28px,calc((100vw - 1040px)/2))}header small{color:#c0d7d7;letter-spacing:2px}h1{font-weight:600;font-size:28px;margin:10px 0 5px}header p{color:#d3e1e0;margin:0;line-height:1.7}main{max-width:1040px;margin:30px auto;padding:0 22px}.layout{display:grid;grid-template-columns:1.35fr 1fr;gap:22px}.card{background:white;border:1px solid #dce4df;border-radius:15px;padding:25px;box-shadow:0 4px 14px #173d4705;margin-bottom:20px}h2{font-size:18px;margin:0 0 17px;font-weight:600}.step{display:inline-flex;width:26px;height:26px;border-radius:50%;background:#e5efeb;align-items:center;justify-content:center;font-size:14px;margin-right:8px;color:#286454}p,.help{color:#5a716f;line-height:1.8}.help{font-size:13px;margin:9px 0}button{font:inherit;font-weight:600;border:0;border-radius:8px;cursor:pointer;padding:12px 18px;background:#e9f0ed;color:#254e48;transition:.15s}button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:wait}.primary{background:#227663;color:white;width:100%;padding:15px;margin-top:20px}.secondary{background:#edf2f1;border:1px solid #d5e1dd}label{display:block;font-weight:600;font-size:14px;margin:17px 0 8px}.dates{display:grid;grid-template-columns:1fr 1fr;gap:16px}input{font:inherit;color:#244b49;width:100%;padding:11px 12px;border:1px solid #bdceca;background:white;border-radius:7px;min-width:0}input:focus{outline:2px solid #3a907777;outline-offset:1px}.folder{display:flex;gap:8px}.folder button{white-space:nowrap;padding:9px 14px}.status{border-left:4px solid #83ad9e;background:#f1f6f3;padding:16px;border-radius:6px;min-height:91px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:14px}.status.error{border-color:#b55c49;background:#fcf1ed;color:#8c3d30}.status.success{border-color:#227663;background:#edf7f1}.metric{display:flex;gap:35px;margin:20px 0}.metric strong{font-size:31px;display:block;font-weight:600}.metric span{font-size:13px;color:#6e807b}.path{overflow-wrap:anywhere;font-family:Consolas,monospace;font-size:12px;color:#527168;line-height:1.7;margin-bottom:15px}.tag{display:inline-block;padding:6px 10px;border-radius:6px;background:#edf3f0;color:#55746c;font-size:12px;margin:4px 4px 0 0}.result{border-top:1px solid #e3ebe7;margin-top:20px;padding-top:3px}[hidden]{display:none!important}footer{font-size:12px;color:#758981;margin:7px 0 25px;line-height:1.8}.note{font-size:13px;border-top:1px solid #e7eeea;padding-top:15px;margin-top:18px}@media(max-width:760px){.layout{grid-template-columns:1fr}header{padding:25px}main{margin:20px auto}.card{padding:20px}}
-</style></head><body><header><small>HANSGROHE · SNC</small><h1>发货清单助手</h1><p>导出当前清单，按发货日期筛选，保存明细与处理记录。</p></header><main><div class="layout"><section><div class="card"><h2><span class="step">1</span>准备 SNC 清单</h2><p>打开 SNC 窗口，登录后进入计划收货到期清单，选好客户地点等条件并完成查询。</p><button id="browser" class="secondary">打开 SNC 窗口</button><p class="help">请在助手打开的窗口中操作，准备好后回到此页。</p></div><div class="card"><h2><span class="step">2</span>选择发货日期与保存位置</h2><form id="run-form"><div class="dates"><div><label for="start">开始发货日</label><input id="start" type="date" required></div><div><label for="end">结束发货日</label><input id="end" type="date" required></div></div><p class="help">包含开始日和结束日。单日筛选请选择相同日期。</p><label for="output">结果保存目录</label><div class="folder"><input id="output" type="text" placeholder="请选择本地保存目录" required><button id="choose" type="button">选择目录</button></div><button id="run" class="primary" type="submit">导出并生成清单</button></form><div class="note"><span class="tag">按 Shipping Date 筛选</span><span class="tag">保留原始明细</span><span class="tag">每次独立保存</span></div></div></section><aside><div class="card"><h2>本次处理</h2><div id="status" class="status" role="status" aria-live="polite">正在连接助手…</div><div id="result" class="result" hidden><div class="metric"><div><strong id="source-count">0</strong><span>来源记录</span></div><div><strong id="match-count">0</strong><span>匹配记录</span></div></div><p class="help">已生成筛选清单和处理记录，并保留原始导出。</p><div id="result-path" class="path"></div><button id="open-folder" class="secondary">打开结果目录</button></div></div><div class="card"><h2>筛选规则</h2><p class="help">使用导出表中 <strong>Shipping Date</strong> 显示的日期。保留原始时间，不转换时区。<br><br>同货号的不同记录分别保留。没有匹配记录时，结果中会明确注明 0 条。</p></div></aside></div><footer>结果包含「筛选清单」和「处理记录」两张工作表。原始导出保存在本次结果目录的 source 文件夹中。</footer></main>
+select{font:inherit;width:100%;padding:11px;border:1px solid #bdceca;border-radius:7px;color:#244b49;background:white} .actions{display:flex;flex-wrap:wrap;gap:10px}</style></head>
+<body>
+<header><small>HANSGROHE · SNC · v0.2.0 业务试用版</small><h1>周表与发货清单助手</h1><p>完整保存 Detail 周表，核对库存和变化；也可按发货日期生成 Due List 清单。</p></header>
+<main><div class="layout"><section><form id="run-form">
+<div class="card"><h2><span class="step">1</span>选择任务与数据来源</h2>
+<label for="mode">处理内容</label><select id="mode"><option value="detail">Detail 完整周表与库存核对</option><option value="due_list">Due List 发货日期清单</option></select>
+<label for="source-kind">数据来源</label><select id="source-kind"><option value="browser">从 SNC 窗口导出</option><option value="local">处理已有 Excel 导出</option></select>
+<div id="browser-source"><p id="prepare" class="help"></p><button id="browser" class="secondary" type="button">打开 SNC 窗口</button><p class="help">请在助手专用窗口中完成查询，再回到此页。助手仅导出，不维护 SNC 数量。</p></div>
+<div id="local-source" hidden><label for="source-path">原始导出文件</label><div class="folder"><input id="source-path" placeholder="完整的 .xlsx 文件路径"><button id="choose-source" type="button">选择文件</button></div><p class="help">请选择 SNC 原始导出。助手专用 Edge 手动下载的 Excel 保存在下方目录。</p><button id="open-downloads" class="secondary" type="button">打开 SNC 下载目录</button></div></div>
+<div class="card"><h2><span class="step">2</span>核对条件与保存位置</h2>
+<div id="detail-fields"><div class="dates"><div><label for="location">客户地点</label><input id="location" value="DE01" pattern="[A-Z]{2}[0-9]{2}"></div><div><label for="check-date">核对日期（可选）</label><input id="check-date" type="date"></div></div>
+<p class="help">核对日期不会裁剪周表。源文件只有周号而无起止日期时，会保留周列并提示日期待核实。</p>
+<label for="expected-products">SNC 查询的目标料号总数</label><input id="expected-products" type="number" min="2" step="1" placeholder="自动导出时必填，用于核对全量范围">
+<p class="help">填写 SNC 查询显示的全部目标料号数。已有文件可留空，但结果将注明未核对 SNC 总数。单料号视图不能作为全料号导出。</p>
+<label for="previous-path">上一份原始 Detail 导出（可选）</label><div class="folder"><input id="previous-path" placeholder="留空则只核对当前文件"><button id="choose-previous" type="button">选择文件</button></div><p class="help">按产品、地点、指标和同一时间桶比较。Initial 不跨快照比较，空值不按零处理。</p></div>
+<div id="due-fields" hidden><div class="dates"><div><label for="start">开始发货日</label><input id="start" type="date"></div><div><label for="end">结束发货日</label><input id="end" type="date"></div></div><p class="help">按 Shipping Date 显示日期筛选，起止日均包含；单日请选择相同日期。</p></div>
+<label for="output">结果保存目录</label><div class="folder"><input id="output" placeholder="请选择本地保存目录" required><button id="choose" type="button">选择目录</button></div>
+<button id="run" class="primary" type="submit">导出并核对完整周表</button></div></form></section>
+<aside><div class="card"><h2>本次处理</h2><div id="status" class="status" role="status" aria-live="polite">正在连接助手…</div><div id="result" class="result" hidden><div class="metric"><div><strong id="source-count">0</strong><span id="source-label">料号</span></div><div><strong id="match-count">0</strong><span id="match-label">时间桶</span></div></div><p id="result-note" class="help"></p><div id="result-path" class="path"></div><div class="actions"><button id="open-result" class="secondary">打开结果表</button><button id="open-folder" class="secondary">打开结果目录</button></div></div></div>
+<div class="card"><h2>结果如何使用</h2><p id="rules" class="help"></p><p class="help">每次单独保存，保留来源原件，并在保存后重新打开检查。请以处理记录中的范围、日期覆盖及问题清单为准。</p></div>
+<div id="deferred" class="card"><h2>后续辅助功能</h2><p class="help">补货覆盖周数、成本方案及最终补货量后续完善。费用、箱规映射或时间口径未确认时，不生成推测的补货建议，也不将未知费用记为零。</p></div></aside></div>
+<footer>所有文件由本机处理。Detail 结果包含原始周表、指标明细、库存核对、变化记录、问题记录和处理记录；原始 Excel 另存在本次目录中。</footer></main>
 <script nonce="__TOKEN__">
 const TOKEN = "__TOKEN__";
 const $ = id => document.getElementById(id);
 let initialized = false;
 let actionError = '';
-async function api(path, body) {const options={headers:{'X-SNC-Token':TOKEN}};if(body!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}const response=await fetch(path,options);const value=await response.json();if(!response.ok)throw new Error(value.error||'操作失败');return value}
-function showError(message){actionError=message;$('status').className='status error';$('status').textContent=message;$('result').hidden=true}
-async function refresh(){try{const state=await api('/api/state');if(!initialized){if(state.output_dir)$('output').value=state.output_dir;initialized=true}$('status').textContent=actionError||state.message;$('status').className='status '+(actionError||state.stage==='error'?'error':state.stage==='success'?'success':'');for(const id of ['browser','run','choose'])$(id).disabled=state.busy;$('result').hidden=!!actionError||!state.result;if(state.result){$('source-count').textContent=state.result.source_count;$('match-count').textContent=state.result.matched_count;$('result-path').textContent=state.result.output_file}}catch(error){$('status').className='status error';$('status').textContent='助手连接已中断，请重新启动。'}}
-$('browser').onclick=async()=>{try{await api('/api/browser',{});actionError='';await refresh()}catch(error){showError(error.message)}};
-$('choose').onclick=async()=>{try{const result=await api('/api/choose-directory',{});if(result.path)$('output').value=result.path}catch(error){showError(error.message)}};
-$('open-folder').onclick=async()=>{try{await api('/api/open-folder',{})}catch(error){showError(error.message)}};
-$('run-form').onsubmit=async event=>{event.preventDefault();try{await api('/api/run',{start:$('start').value,end:$('end').value,output_dir:$('output').value});actionError='';await refresh()}catch(error){showError(error.message)}};
-const today=new Date();const date=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');$('start').value=date;$('end').value=date;
-refresh();setInterval(refresh,1200);
+let busy = false;
+async function api(path, body) {
+  const options = {headers: {'X-SNC-Token': TOKEN}};
+  if (body !== undefined) {options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body)}
+  const response = await fetch(path, options);
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error || '操作失败');
+  return value;
+}
+function updateMode() {
+  const detail = $('mode').value === 'detail', local = $('source-kind').value === 'local';
+  $('detail-fields').hidden = !detail; $('due-fields').hidden = detail;
+  $('browser-source').hidden = local; $('local-source').hidden = !local; $('deferred').hidden = !detail;
+  $('start').required = $('end').required = !detail; $('location').required = detail;
+  $('expected-products').required = detail && !local; $('expected-products').min = local ? '1' : '2';
+  $('source-path').required = local;
+  $('run').textContent = detail ? (local ? '核对完整周表' : '导出并核对完整周表') : (local ? '生成发货清单' : '导出并生成清单');
+  $('prepare').textContent = detail ? '人工登录后，进入 Detail/Grid，查询全部目标料号并展开所需指标。' : '人工登录后，进入 Due List for Planned Receipts (SMI)，选择查询条件并完成查询。';
+  $('rules').textContent = detail ? '直接读取 Projected Stock 和库存上下限，识别低于下限、负库存、超过上限及边界值。数据异常的料号单独暂停。差额是核对参考，不构成补货建议。' : '按 Shipping Date 显示日期筛选，保留原时间，不转换时区。同料号多条记录分别保留，不合并。零结果也会生成带表头的清单。';
+  for (const input of document.querySelectorAll('input, select, button')) input.disabled = busy;
+  for (const id of ['detail-fields', 'due-fields', 'local-source', 'browser-source']) {
+    if ($(id).hidden) for (const input of $(id).querySelectorAll('input, select, button')) input.disabled = true;
+  }
+}
+function showError(message) {actionError = message; $('status').className = 'status error'; $('status').textContent = message; $('result').hidden = true}
+async function refresh() {
+  try {
+    const state = await api('/api/state');
+    if (!initialized) {if (state.output_dir) $('output').value = state.output_dir; initialized = true}
+    busy = state.busy; updateMode();
+    $('status').textContent = actionError || state.message;
+    $('status').className = 'status ' + (actionError || state.stage === 'error' ? 'error' : state.stage === 'success' ? 'success' : '');
+    $('result').hidden = !!actionError || !state.result;
+    if (state.result) {
+      const result = state.result, detail = result.mode === 'detail';
+      $('source-count').textContent = detail ? result.product_count : result.source_count;
+      $('match-count').textContent = detail ? result.bucket_count : result.matched_count;
+      $('source-label').textContent = detail ? '料号' : '来源记录'; $('match-label').textContent = detail ? '时间桶（含 Initial）' : '匹配记录';
+      $('result-note').textContent = detail ? `${result.issue_count} 条问题记录；${result.risk_count} 条库存风险记录；${result.changed_count} 条比较记录。文件已保存，范围和日期覆盖请查看处理记录。` : '已生成筛选清单和处理记录，并保留原始导出。';
+      $('result-path').textContent = result.output_file;
+    }
+  } catch (error) {$('status').className = 'status error'; $('status').textContent = '助手连接已中断，请重新启动。'}
+}
+$('mode').onchange = $('source-kind').onchange = updateMode;
+$('browser').onclick = async () => {try {await api('/api/browser', {}); actionError = ''; await refresh()} catch (error) {showError(error.message)}};
+$('choose').onclick = async () => {try {const result = await api('/api/choose-directory', {}); if (result.path) $('output').value = result.path} catch (error) {showError(error.message)}};
+for (const [button, field] of [['choose-source', 'source-path'], ['choose-previous', 'previous-path']]) {
+  $(button).onclick = async () => {try {const result = await api('/api/choose-file', {}); if (result.path) $(field).value = result.path} catch (error) {showError(error.message)}};
+}
+for (const id of ['open-folder', 'open-result', 'open-downloads']) $(id).onclick = async () => {try {await api('/api/' + id, {})} catch (error) {showError(error.message)}};
+$('run-form').onsubmit = async event => {
+  event.preventDefault();
+  const detail = $('mode').value === 'detail';
+  const data = {mode: $('mode').value, source: $('source-kind').value === 'local' ? $('source-path').value.trim() : '', output_dir: $('output').value.trim()};
+  if (detail) Object.assign(data, {location: $('location').value.trim(), check_date: $('check-date').value, previous: $('previous-path').value.trim(), expected_products: $('expected-products').value ? Number($('expected-products').value) : null});
+  else Object.assign(data, {start: $('start').value, end: $('end').value});
+  try {await api('/api/run', data); actionError = ''; await refresh()} catch (error) {showError(error.message)}
+};
+const today = new Date();
+const todayLabel = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+$('start').value = $('end').value = todayLabel;
+updateMode(); refresh(); setInterval(refresh, 1200);
 </script></body></html>

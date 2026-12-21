@@ -1,35 +1,32 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$runtimeDir = Join-Path $PSScriptRoot '.local'
-$tempDir = Join-Path $runtimeDir 'tmp'
-New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-$env:TEMP = $tempDir
-$env:TMP = $tempDir
-$pythonExe = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $pythonExe)) {
-    $basePython = $null
-    $uvPythons = Join-Path $env:APPDATA 'uv\python'
-    if (Test-Path -LiteralPath $uvPythons) {
-        $basePython = Get-ChildItem -LiteralPath $uvPythons -Directory |
-            Where-Object { $_.Name -like 'cpython-3.12*' } |
-            ForEach-Object { Join-Path $_.FullName 'python.exe' } |
-            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    }
-    if ($basePython) {
-        & $basePython -m venv .venv
-    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-        & py -3.12 -m venv .venv
-    } else {
-        throw 'Please install Python 3.12, then run Start.cmd again.'
-    }
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python environment.' }
+$python = Join-Path $PSScriptRoot 'runtime\python.exe'
+if (Test-Path -LiteralPath $python) {
+    & $python -B -m snc_assistant @args
+    exit $LASTEXITCODE
 }
-& $pythonExe -c "import openpyxl, playwright"
-if ($LASTEXITCODE -ne 0) {
-    & $pythonExe -m ensurepip --upgrade
-    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize pip.' }
-    & $pythonExe -m pip install --disable-pip-version-check --cache-dir (Join-Path $runtimeDir 'pip-cache') -r requirements.txt
-    if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your internet connection.' }
+# Source checkout only. Keep legacy environments and browser data untouched.
+$envDir = Join-Path $PSScriptRoot '.local\python-3.15.3'
+$python = Join-Path $envDir 'python.exe'
+if (-not (Test-Path -LiteralPath $python)) {
+    if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
+        throw 'Install Python Install Manager from python.org or use the Windows portable release.'
+    }
+    New-Item -ItemType Directory -Path '.local' -Force | Out-Null
+    & py install "--target=$envDir" 3.15.3
+    if ($LASTEXITCODE -ne 0) { throw 'Python 3.15.3 setup failed. Use the portable release or update Python Install Manager.' }
 }
-& $pythonExe -m snc_assistant
-if ($LASTEXITCODE -ne 0) { throw 'SNC Assistant stopped with an error.' }
+& $python -I -c "import sys; sys.exit(sys.version_info[:3] != (3,15,3) or sys.version_info.releaselevel != 'final')"
+if ($LASTEXITCODE -ne 0) { throw 'Expected CPython 3.15.3 final.' }
+$marker = Join-Path $envDir 'installed-requirements.sha256'
+$hash = & $python -I -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest())"
+if ($LASTEXITCODE -ne 0) { throw 'Dependency manifest check failed.' }
+if (!(Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne $hash) {
+    & $python -I -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+    & $python -I -m pip check
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency verification failed.' }
+    Set-Content -LiteralPath $marker -Value $hash -Encoding ascii
+}
+& $python -E -s -m snc_assistant @args
+exit $LASTEXITCODE

@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .browser import BrowserSession
+from .detail import process_detail_export, validate_detail_options
 from .workbook import ProcessingError, process_export, validate_range
 
 
@@ -19,6 +20,7 @@ class Controller:
     def __init__(self, local_dir: Path, **browser_options):
         self.local_dir = Path(local_dir)
         self.local_dir.mkdir(parents=True, exist_ok=True)
+        self.download_dir = (self.local_dir / 'downloads').resolve()
         self.settings_file = self.local_dir / 'settings.json'
         try:
             output_dir = json.loads(self.settings_file.read_text(encoding='utf-8')).get('output_dir', '')
@@ -26,7 +28,7 @@ class Controller:
             output_dir = ''
         self._lock = threading.Lock()
         self._queue = queue.SimpleQueue()
-        self._state = dict(stage='idle', message='先打开 SNC 窗口，登录并完成清单查询。',
+        self._state = dict(stage='idle', message='选择本地 Detail 文件，或打开 SNC 窗口并完成人工查询。',
                            busy=False, result=None, output_dir=output_dir)
         self._options = browser_options
         self._thread = threading.Thread(target=self._work, daemon=True, name='snc-browser')
@@ -42,7 +44,18 @@ class Controller:
 
     def submit(self, action: str, data: dict):
         if action == 'run':
-            validate_range(data.get('start'), data.get('end'))
+            mode = data.get('mode', 'due_list')
+            if mode not in {'detail', 'due_list'}:
+                raise ProcessingError('请选择 Detail 或 Due List 模式。')
+            if mode == 'detail':
+                validate_detail_options(data.get('location', 'DE01'), data.get('check_date'), data.get('expected_products'))
+                if not data.get('source') and (data.get('expected_products') or 0) < 2:
+                    raise ProcessingError('自动导出全料号 Detail 时，请填写 SNC 查询的总料号数（至少 2），不能用单料号视图代替。')
+            else:
+                validate_range(data.get('start'), data.get('end'))
+            for key in ('source', 'previous'):
+                if data.get(key) and (not isinstance(data[key], str) or not Path(data[key]).is_absolute()):
+                    raise ProcessingError('来源文件请使用完整的本地文件路径。')
             if not isinstance(data.get('output_dir'), str) or not data['output_dir'].strip():
                 raise ProcessingError('请先选择或填写结果保存目录。')
             if not Path(data['output_dir']).is_absolute():
@@ -65,15 +78,28 @@ class Controller:
                     if action == 'browser':
                         self._update(stage='opening', message='正在打开 SNC 窗口…')
                         browser.open()
-                        self._update(stage='ready', message='请在 SNC 窗口中登录，进入计划收货到期清单并完成查询。')
+                        self._update(stage='ready', message='请在 SNC 窗口中登录，进入所选视图并完成查询；Detail 需查询全部目标料号。')
                     elif action == 'run':
                         output = str(Path(data['output_dir']).resolve())
                         self.settings_file.write_text(json.dumps({'output_dir': output}, ensure_ascii=False), encoding='utf-8')
-                        self._update(stage='downloading', message='正在从当前清单导出表格…', output_dir=output)
-                        downloaded = browser.export_due_list(self.local_dir / 'incoming')
-                        self._update(stage='processing', message='正在筛选发货日期并检查结果文件…')
-                        result = process_export(downloaded, Path(output), data['start'], data['end'])
-                        self._update(stage='success', message=f'已完成：{result.source_count} 条来源记录，匹配 {result.matched_count} 条。', result=result.as_dict())
+                        detail = data.get('mode') == 'detail'
+                        self._update(stage='downloading', message='正在读取本地原件…' if data.get('source') else '正在从所选视图导出 Excel…', output_dir=output)
+                        if data.get('source'):
+                            downloaded = Path(data['source'])
+                        elif detail:
+                            downloaded = browser.export_detail(self.local_dir / 'incoming')
+                        else:
+                            downloaded = browser.export_due_list(self.local_dir / 'incoming')
+                        self._update(stage='processing', message='正在核对全部周表并检查结果文件…' if detail else '正在筛选发货日期并检查结果文件…')
+                        if detail:
+                            result = process_detail_export(downloaded, Path(output), location=data.get('location', 'DE01'),
+                                                           check_date=data.get('check_date'), previous=data.get('previous'),
+                                                           expected_products=data.get('expected_products'))
+                            message = f'文件处理完成：{result.product_count} 个料号、{result.bucket_count} 个时间桶；{result.issue_count} 条问题记录。日期覆盖及全量核对请查看处理记录。'
+                        else:
+                            result = process_export(downloaded, Path(output), data['start'], data['end'])
+                            message = f'已完成：{result.source_count} 条来源记录，匹配 {result.matched_count} 条。'
+                        self._update(stage='success', message=message, result=result.as_dict())
                     else:
                         raise ProcessingError('未知任务。')
                 except Exception as error:
@@ -95,6 +121,19 @@ class Controller:
         root.attributes('-topmost', True)
         try:
             return filedialog.askdirectory(title='选择 SNC 清单保存目录', parent=root)
+        finally:
+            root.destroy()
+
+    def choose_file(self):
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes('-topmost', True)
+        try:
+            return filedialog.askopenfilename(title='选择 SNC 原始 Excel 导出', parent=root,
+                                              initialdir=self.download_dir if self.download_dir.is_dir() else None,
+                                              filetypes=[('Excel 导出', '*.xlsx')])
         finally:
             root.destroy()
 
@@ -171,13 +210,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(202, {'accepted': True})
             elif self.path == '/api/choose-directory':
                 self._respond(200, {'path': controller.choose_directory()})
-            elif self.path == '/api/open-folder':
+            elif self.path == '/api/choose-file':
+                self._respond(200, {'path': controller.choose_file()})
+            elif self.path == '/api/open-downloads':
+                if os.name != 'nt':
+                    raise ProcessingError(f'请打开下载目录：{controller.download_dir}')
+                controller.download_dir.mkdir(parents=True, exist_ok=True)
+                os.startfile(controller.download_dir)
+                self._respond(200, {'opened': True})
+            elif self.path in {'/api/open-folder', '/api/open-result'}:
                 result = controller.state().get('result')
                 if not result:
                     raise ProcessingError('本次还没有已完成的结果。')
                 if os.name != 'nt':
                     raise ProcessingError('请按页面显示的路径打开结果目录。')
-                os.startfile(result['run_dir'])
+                os.startfile(result['output_file'] if self.path == '/api/open-result' else result['run_dir'])
                 self._respond(200, {'opened': True})
             else:
                 self._respond(404, {'error': '操作不存在。'})
