@@ -64,7 +64,7 @@ class DetailTests(unittest.TestCase):
             finally:
                 book.close()
 
-    def test_bad_product_is_paused_but_other_products_are_checked(self):
+    def test_bad_cell_pauses_only_its_own_period(self):
         from snc_assistant.detail import process_detail_export
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -76,7 +76,10 @@ class DetailTests(unittest.TestCase):
             result = process_detail_export(source, root / 'out')
             book = load_workbook(result.output_file, data_only=False)
             try:
-                self.assertEqual({r[0] for r in list(book['库存核对'].values)[1:]}, {'000124'})
+                valid = list(book['库存核对'].values)[1:]
+                self.assertEqual([r[2] for r in valid if r[0] == '000123'], ['Initial', 'W:01.2027'])
+                self.assertEqual(sum(r[0] == '000124' for r in valid), 3)
+                self.assertEqual(result.partial_products, 1)
                 self.assertIn('000123', {r[0] for r in list(book['问题记录'].values)[1:]})
                 self.assertEqual(book['原始周表']['D6'].value, '=1+1')
                 self.assertEqual(book['原始周表']['D6'].data_type, 's')

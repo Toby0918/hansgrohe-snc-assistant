@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--output', type=Path, help='结果保存目录')
     parser.add_argument('--location', default='DE01', help='Detail 客户地点')
     parser.add_argument('--check-date', help='Detail 核对日期（不裁剪周表）')
+    parser.add_argument('--cartons', type=Path, help='补单整箱试算用的箱规表')
     parser.add_argument('--previous', type=Path, help='上一份 Detail 原始导出，用于变化比较')
     parser.add_argument('--expected-products', type=int, help='SNC 查询的目标料号总数')
     parser.add_argument('--port', type=int, default=0)
@@ -36,7 +37,7 @@ def main():
         try:
             if args.mode == 'detail':
                 result = process_detail_export(args.source, args.output, location=args.location,
-                                               check_date=args.check_date, previous=args.previous,
+                                               check_date=args.check_date, previous=args.previous, cartons=args.cartons,
                                                expected_products=args.expected_products)
             else:
                 result = process_export(args.source, args.output, args.start, args.end)

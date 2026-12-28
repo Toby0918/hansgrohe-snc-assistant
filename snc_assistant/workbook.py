@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import uuid
@@ -142,6 +143,36 @@ def _read_source(source: Path):
         raise ProcessingError('无法读取导出工作簿，请确认下载完成且文件是有效的 .xlsx。') from None
 
 
+def save_review(book, output):
+    """Keep a web snapshot of the same calculations, without writing an Excel result."""
+    visible = {'复核总览', '业务周表', '补单试算', '出货复核', '使用与计算说明',
+               '变化记录', '问题记录', '处理记录', '筛选清单', '指标明细'}
+    partial = output.with_suffix('.tmp')
+    try:
+        with partial.open('w', encoding='utf-8') as stream:
+            stream.write('{')
+            comma = ''
+            for sheet in book:
+                if sheet.title not in visible:
+                    continue
+                stream.write(comma + json.dumps(sheet.title) + ':[')
+                for index, row in enumerate(sheet.values):
+                    if index:
+                        stream.write(',')
+                    stream.write(json.dumps(row, ensure_ascii=False, default=str, allow_nan=False,
+                                            separators=(',', ':')))
+                stream.write(']')
+                comma = ','
+            stream.write('}')
+        partial.replace(output)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def web_range(start, end):
+    return validate_range(start or '0001-01-01', end or '9999-12-31')
+
+
 def _create_result(source: Path, output: Path, first: date, last: date, origin_name: str) -> tuple[int, int]:
     book = _read_source(source)
     result = Workbook()
@@ -186,8 +217,8 @@ def _create_result(source: Path, output: Path, first: date, last: date, origin_n
         metadata = [
             ('项目', '记录'), ('来源文件', origin_name), ('保留原表', str(source)),
             ('来源 SHA256', hashlib.sha256(source.read_bytes()).hexdigest()),
-            ('来源工作表', sheet.title), ('开始发货日（含）', first.isoformat()),
-            ('结束发货日（含）', last.isoformat()), ('筛选字段', 'Shipping Date'),
+            ('来源工作表', sheet.title), ('开始发货日（含）', '不限' if first == date.min else first.isoformat()),
+            ('结束发货日（含）', '不限' if last == date.max else last.isoformat()), ('筛选字段', 'Shipping Date'),
             ('日期解释', '按导出显示日期；不转换时区'), ('来源记录数', count),
             ('匹配行数', matched), ('处理结果', '无匹配记录' if not matched else '已完成'),
             ('处理时间', datetime.now().astimezone().isoformat(timespec='seconds')),
@@ -199,6 +230,9 @@ def _create_result(source: Path, output: Path, first: date, last: date, origin_n
         _format_sheet(audit)
         audit.column_dimensions['A'].width = 25
         audit.column_dimensions['B'].width = 90
+        if output.suffix == '.json':
+            save_review(result, output)
+            return count, matched
         temporary = output.with_name('result.partial.xlsx')
         try:
             result.save(temporary)
@@ -221,9 +255,9 @@ def _create_result(source: Path, output: Path, first: date, last: date, origin_n
         result.close()
 
 
-def process_export(source: Path, output_root: Path, start: str, end: str) -> RunResult:
+def process_export(source: Path, output_root: Path, start: str, end: str, *, web=False) -> RunResult:
     """Preserve this export and create a new verified workbook, or raise clearly."""
-    first, last = validate_range(start, end)
+    first, last = web_range(start, end) if web else validate_range(start, end)
     source, output_root = Path(source).resolve(), Path(output_root).resolve()
     if not source.is_file():
         raise ProcessingError('找不到本次导出文件。')
@@ -237,7 +271,7 @@ def process_export(source: Path, output_root: Path, start: str, end: str) -> Run
         source_copy = run_dir / 'source' / source.name
         shutil.copyfile(source, source_copy)
         copy_completed = True
-        output = run_dir / 'shipping-list.xlsx'
+        output = run_dir / ('review.json' if web else 'shipping-list.xlsx')
         count, matched = _create_result(source_copy, output, first, last, source.name)
         return RunResult(run_dir, source_copy, output, count, matched)
     except Exception as error:

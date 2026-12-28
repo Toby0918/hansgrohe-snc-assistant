@@ -12,8 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .browser import BrowserSession
+from .blg import amend_prices, history, store_snapshot
 from .detail import process_detail_export, validate_detail_options
-from .workbook import ProcessingError, process_export, validate_range
+from .workbook import ProcessingError, process_export, web_range
 
 
 class Controller:
@@ -30,6 +31,21 @@ class Controller:
         self._queue = queue.SimpleQueue()
         self._state = dict(stage='idle', message='选择本地 Detail 文件，或打开 SNC 窗口并完成人工查询。',
                            busy=False, result=None, output_dir=output_dir)
+        self.latest = self.local_dir / 'last-review.json'
+        try:
+            result = json.loads(self.latest.read_text(encoding='utf-8'))
+            if Path(result['output_file']).is_file() and Path(result['output_file']).name == 'review.json':
+                self._state.update(result=result, stage='success', message='已恢复上次复核结果。')
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.blg_dir = self.local_dir / 'blg'
+        self.reference = self.local_dir / 'cartons.json'
+        try:
+            cached = Path(json.loads(self.reference.read_text(encoding='utf-8'))['path'])
+            if cached.is_file():
+                self._state['cartons'] = str(cached)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
         self._options = browser_options
         self._thread = threading.Thread(target=self._work, daemon=True, name='snc-browser')
         self._thread.start()
@@ -49,11 +65,13 @@ class Controller:
                 raise ProcessingError('请选择 Detail 或 Due List 模式。')
             if mode == 'detail':
                 validate_detail_options(data.get('location', 'DE01'), data.get('check_date'), data.get('expected_products'))
-                if not data.get('source') and (data.get('expected_products') or 0) < 2:
-                    raise ProcessingError('自动导出全料号 Detail 时，请填写 SNC 查询的总料号数（至少 2），不能用单料号视图代替。')
             else:
-                validate_range(data.get('start'), data.get('end'))
-            for key in ('source', 'previous'):
+                web_range(data.get('start'), data.get('end'))
+            data = dict(data)
+            data.setdefault('output_dir', str((self.local_dir / 'runs').resolve()))
+            if mode == 'detail' and 'cartons' not in data:
+                data['cartons'] = self.state().get('cartons')
+            for key in ('source', 'previous', 'cartons'):
                 if data.get(key) and (not isinstance(data[key], str) or not Path(data[key]).is_absolute()):
                     raise ProcessingError('来源文件请使用完整的本地文件路径。')
             if not isinstance(data.get('output_dir'), str) or not data['output_dir'].strip():
@@ -63,7 +81,7 @@ class Controller:
         with self._lock:
             if self._state['busy']:
                 raise ProcessingError('已有任务正在运行，请等待结束。')
-            self._state.update(busy=True, stage='queued', message='任务已开始。', result=None)
+            self._state.update(busy=True, stage='queued', message='任务已开始。')
         self._queue.put((action, dict(data)))
 
     def _work(self):
@@ -90,16 +108,28 @@ class Controller:
                             downloaded = browser.export_detail(self.local_dir / 'incoming')
                         else:
                             downloaded = browser.export_due_list(self.local_dir / 'incoming')
-                        self._update(stage='processing', message='正在核对全部周表并检查结果文件…' if detail else '正在筛选发货日期并检查结果文件…')
+                        self._update(stage='processing', message='正在核对库存、箱规和出货计划…' if detail else '正在核对发货记录…')
                         if detail:
                             result = process_detail_export(downloaded, Path(output), location=data.get('location', 'DE01'),
                                                            check_date=data.get('check_date'), previous=data.get('previous'),
-                                                           expected_products=data.get('expected_products'))
-                            message = f'文件处理完成：{result.product_count} 个料号、{result.bucket_count} 个时间桶；{result.issue_count} 条问题记录。日期覆盖及全量核对请查看处理记录。'
+                                                           cartons=data.get('cartons'),
+                                                           expected_products=data.get('expected_products'), web=True)
+                            if data.get('cartons') and data['cartons'] != self.state().get('cartons'):
+                                saved = str(result.run_dir / 'cartons' / Path(data['cartons']).name)
+                                self.reference.write_text(json.dumps({'path':saved}), encoding='utf-8')
+                                self._update(cartons=saved)
+                            message = f'已读取 {result.product_count} 个不同料号。'
+                            if result.product_count == 1:
+                                message += '仅含一个料号，请确认查询范围。'
                         else:
-                            result = process_export(downloaded, Path(output), data['start'], data['end'])
+                            result = process_export(downloaded, Path(output), data.get('start'), data.get('end'), web=True)
                             message = f'已完成：{result.source_count} 条来源记录，匹配 {result.matched_count} 条。'
-                        self._update(stage='success', message=message, result=result.as_dict())
+                        summary = dict(result.as_dict(), mode=data.get('mode', 'due_list'),
+                                       source_name=Path(downloaded).name, run_id=result.run_dir.name)
+                        temp = self.latest.with_suffix('.tmp')
+                        temp.write_text(json.dumps(summary, ensure_ascii=False), encoding='utf-8')
+                        temp.replace(self.latest)
+                        self._update(stage='success', message=message, result=summary)
                     else:
                         raise ProcessingError('未知任务。')
                 except Exception as error:
@@ -107,7 +137,7 @@ class Controller:
                         message = str(error)
                     else:
                         message = '操作失败。请检查 SNC 窗口、网络连接及本地文件权限后重试。'
-                    self._update(stage='error', message=message, result=None)
+                    self._update(stage='error', message=message)
                 finally:
                     self._update(busy=False)
         finally:
@@ -131,7 +161,7 @@ class Controller:
         root.withdraw()
         root.attributes('-topmost', True)
         try:
-            return filedialog.askopenfilename(title='选择 SNC 原始 Excel 导出', parent=root,
+            return filedialog.askopenfilename(title='选择 Excel 文件', parent=root,
                                               initialdir=self.download_dir if self.download_dir.is_dir() else None,
                                               filetypes=[('Excel 导出', '*.xlsx')])
         finally:
@@ -181,8 +211,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             if self._allowed():
-                html = (Path(__file__).parent / 'web' / 'index.html').read_text(encoding='utf-8')
+                web = Path(__file__).parent / 'web'
+                html = (web / 'index.html').read_text(encoding='utf-8')
+                scripts = ('shared', 'matrix', 'scenario', 'valuation', 'app')
+                js = '\n'.join((web / (name+'.js')).read_text(encoding='utf-8') for name in scripts)
+                html = html.replace('/*CSS*/', (web / 'style.css').read_text(encoding='utf-8')).replace('/*JS*/', js)
                 self._respond(200, html.replace('__TOKEN__', self.server.token), 'text/html; charset=utf-8')
+        elif self.path == '/api/blg':
+            if self._authenticated():
+                self._respond(200, history(self.server.controller.blg_dir))
+        elif self.path == '/api/review':
+            if not self._authenticated():
+                return
+            result = self.server.controller.state().get('result')
+            if result:
+                path = Path(result['output_file'])
+                if path.name == 'review.json':
+                    try:
+                        self._respond(200, path.read_text(encoding='utf-8'))
+                        return
+                    except OSError:
+                        pass
+            self._respond(404, {'error': '复核记录不存在，请重新导入。'})
         elif self.path == '/api/state':
             if self._authenticated():
                 self._respond(200, self.server.controller.state())
@@ -202,7 +252,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ProcessingError('请求内容不正确。')
             controller = self.server.controller
-            if self.path == '/api/browser':
+            if self.path == '/api/blg':
+                if not data.get('price'):
+                    data['price'] = controller.state().get('cartons')
+                snapshot = store_snapshot(controller.blg_dir, data)
+                self._respond(200, {'day':snapshot['day']})
+            elif self.path == '/api/blg-prices':
+                self._respond(200, amend_prices(controller.blg_dir, data))
+            elif self.path == '/api/browser':
                 controller.submit('browser', {})
                 self._respond(202, {'accepted': True})
             elif self.path == '/api/run':
@@ -218,13 +275,13 @@ class Handler(BaseHTTPRequestHandler):
                 controller.download_dir.mkdir(parents=True, exist_ok=True)
                 os.startfile(controller.download_dir)
                 self._respond(200, {'opened': True})
-            elif self.path in {'/api/open-folder', '/api/open-result'}:
+            elif self.path == '/api/open-folder':
                 result = controller.state().get('result')
                 if not result:
                     raise ProcessingError('本次还没有已完成的结果。')
                 if os.name != 'nt':
                     raise ProcessingError('请按页面显示的路径打开结果目录。')
-                os.startfile(result['output_file'] if self.path == '/api/open-result' else result['run_dir'])
+                os.startfile(result['run_dir'])
                 self._respond(200, {'opened': True})
             else:
                 self._respond(404, {'error': '操作不存在。'})

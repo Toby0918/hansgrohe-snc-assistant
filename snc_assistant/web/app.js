@@ -1,0 +1,132 @@
+
+let sheetName='',sheetPage=0,sheetFilter='',loading=false
+const generated=()=>`<h2>导入周表</h2><p>自动统计文件中的不同料号，同时生成补单和出货提醒。</p>
+<form id="run"><label>数据来源<select id="kind"><option value="local">已有 SNC 周表</option><option value="browser">从 SNC 自动导出</option></select></label>
+<div id="local">${fileInput('source','Detail / Grid 原始周表')}</div>
+<div id="online" hidden>${btn('browser','打开 SNC 窗口','','blue')}<p>登录并查询全部目标料号，展开指标后返回此页。</p></div>
+<details><summary>箱规、历史周表和日期（可选）</summary>
+${fileInput('cartons','更新装箱率表')}${fileInput('previous','上一份周表')}
+<label>核对日期<input type="date" id="date"></label></details>
+<p>${state.cartons?'沿用箱规 · '+esc(state.cartons.split(/[\\/]/).pop()):'未提供箱规时仍显示库存缺口和出货提醒。'}</p>
+<p id="message" role="status"></p><button id="go" class="primary">开始复核</button></form>`
+function fileInput(id,t){return `<label>${t}<span class="file"><input id="${id}" placeholder="选择文件或粘贴完整路径">${btn('browse','选择',id)}</span></label>`}
+function sync(){
+ const local=$('#kind').value==='local'
+ $('#local').hidden=!local;$('#online').hidden=local
+ $('#source').required=local;$('#go').textContent=local?'开始复核':'导出并复核'
+ $('#go').disabled=busy
+ $('#message').textContent=''
+}
+function showSheet(name){
+ if(!data[name])return
+ sheetName=name
+ const [headers,...all]=data[name],filtered=sheetFilter?all.filter(r=>r.some(v=>String(v??'').includes(sheetFilter))):all
+ show(`<h2>${esc(name)}${edits.size?(['补单试算','出货复核'].includes(name)?' · 模拟':' · 原始记录'):''}</h2><div class="line tools"><input id="filter" type="search" placeholder="搜索所有列" value="${esc(sheetFilter)}"><small>共 ${n(filtered.length)} 条</small></div>${table(headers,filtered.slice(sheetPage*60,sheetPage*60+60))}<div class="line sheetnav">${sheetPage?btn('sheetPage','上一页','-1'):''}${(sheetPage+1)*60<filtered.length?btn('sheetPage','下一页','1'):''}</div>`,true)
+}
+function more(){
+ const names=['补单试算','出货复核','复核总览','指标明细','变化记录','问题记录','处理记录','使用与计算说明'].filter(t=>data[t])
+ show(`<h2>数据与说明</h2><p>${esc(summary.source_name)} · 仅统计文件内数据</p><div class="menulist">${names.map(t=>btn('sheet',t+icon('next'),t)).join('')}${btn('folder','打开本次原件目录'+icon('folder'))}</div>`)
+}
+function repaint(){render()}
+function reset(){clearChoices();page=0;tab='全部';query=week=openID=''}
+document.addEventListener('click',async e=>{
+ const el=e.target.closest('[data-act]')
+ if(editing&&e.target!==editing.input){
+  if(!finishEdit(el?.dataset.act!=='clear'))return
+ }
+ if(!el)return
+ e.preventDefault()
+ const {act,val,index}=el.dataset
+ try{
+ switch(act){
+ case 'actionFilter':case 'bandFilter':{
+  const picks=act==='actionFilter'?selectedActions:selectedBands
+  if(!val)picks.clear()
+  else if(picks.has(val))picks.delete(val)
+  else picks.add(val)
+  page=0;break
+ }
+ case 'filters':if(showFilters||selectedActions.size||selectedBands.size){clearChoices();showFilters=false}else showFilters=true
+ page=0;break
+ case 'shipping':resumeShipping();return
+ case 'matrixView':shippingView=false;showFilters=!!(selectedActions.size||selectedBands.size);tab='全部';openID='';page=0;break
+ case 'locate':locateWeek(val,+index);return
+ case 'trial':{
+  const target=el.isConnected?el:document.querySelector('[data-act=trial][data-index="'+index+'"]')
+  if(target)editTrial(target)
+  return
+ }
+ case 'edit':{
+  const target=el.isConnected?el:[...document.querySelectorAll('[data-act=edit]')].find(b=>b.dataset.val===val&&b.dataset.index===index&&b.classList.contains(el.classList[0]))
+  if(target)startEdit(target)
+  return
+ }
+ case 'inspect':inspect(val,+index);return
+ case 'apply':case 'suggest':case 'move':case 'zero':case 'undo':changePlan(act);return
+ case 'clear':edits.clear();overrides.clear();updateGrid();return
+ case 'diff':diff();return
+ case 'rates':editPrices(val);return
+ case 'backStock':paintStock();return
+ case 'stock':await valuation();return
+ case 'stockImport':uploadStock();return
+ case 'missing':onlyMissing=!onlyMissing;paintStock();return
+ case 'tab':clearChoices();tab=val;week='';page=0;break
+ case 'expand':{let left=$('.matrix').scrollLeft,top=$('.matrix').scrollTop;openID=openID===val?'':val;render();$('.matrix').scrollTo(left,top);return}
+ case 'page':page+=Number(val);window.scrollTo(0,0);break
+ case 'reset':reset();break
+ case 'import':show(generated());sync();return
+ case 'more':more();return
+ case 'sheet':sheetFilter='';sheetPage=0;showSheet(val);return
+ case 'sheetPage':sheetPage+=Number(val);showSheet(sheetName);return
+ case 'close':modal.close();return
+ case 'folder':await api('open-folder',{});return
+ case 'browser':await api('browser',{});await refresh();return
+ case 'browse':{const v=await api('choose-file',{});if(v.path&&$('#'+val))$('#'+val).value=v.path;return}
+ }
+ repaint()
+ }catch(err){if(modal.open&&$('#message'))$('#message').textContent=err.message;else notify(err.message)}
+})
+document.addEventListener('input',e=>{
+ const t=e.target;if(t.id==='quantity'){live();return}if(!['filter','search'].includes(t.id))return
+ const pos=t.selectionStart
+ if(t.id==='search'){if(!finishEdit(true))return;query=t.value;page=0;repaint()}
+ else{sheetFilter=t.value;sheetPage=0;showSheet(sheetName)}
+ const a=$('#'+t.id);a.focus({preventScroll:true});a.setSelectionRange(pos,pos)
+})
+document.addEventListener('change',e=>{
+ if(['mode','kind'].includes(e.target.id))sync()
+ if(e.target.id==='week'){week=e.target.value;if(week==='Initial'){clearChoices();showFilters=false}page=0;render()}
+ if(e.target.id==='periodMode'){periodMode=e.target.value;periodKey='';paintStock()}
+ if(e.target.id==='periodKey'){periodKey=e.target.value;paintStock()}
+})
+document.addEventListener('submit',async e=>{
+ e.preventDefault()
+ if(e.target.id==='ratesForm'){await saveRates(e.target);return}
+ if(e.target.id==='stockForm'){await saveStock();return}
+ const val=id=>$('#'+id).value.trim()
+ const body={mode:'detail',source:val('kind')==='local'?val('source'):'',previous:val('previous'),check_date:val('date')}
+ if(val('cartons'))body.cartons=val('cartons')
+ try{await api('run',body);modal.close();notify('正在处理…');await refresh()}catch(err){$('#message').textContent=err.message}
+})
+modal.addEventListener('click',e=>{if(e.target===modal&&e.target.closest('dialog')&&!modal.matches(':hover'))modal.close()})
+document.addEventListener('keydown',e=>{
+ if(e.target.id==='quantity'&&e.key==='Enter'){e.preventDefault();changePlan('apply')}
+})
+async function refresh(){
+ if(loading)return
+ loading=true
+ try{
+ const last=state;state=await api('state');busy=state.busy
+ if($('#go'))$('#go').disabled=busy
+ if(busy||state.stage==='error'){notify(state.message);if($('#message'))$('#message').textContent=state.message}
+ else if(last.busy||last.stage!==state.stage){notify('');if($('#message'))$('#message').textContent=state.stage==='ready'?state.message:''}
+ if(state.result&&summary?.run_id!==state.result.run_id){
+ const d=await api('review')
+ setup(d,state.result);repaint()
+ if(summary.product_count===1)notify('文件只含一个料号，请确认 SNC 查询范围。')
+ }
+ }catch(err){notify('无法读取复核结果。'+err.message)}
+ finally{loading=false}
+}
+render();refresh();setInterval(refresh,1800)
+

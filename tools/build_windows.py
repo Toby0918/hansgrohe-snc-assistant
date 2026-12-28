@@ -12,11 +12,12 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.local' / 'release315'
-VERSION = '0.2.0'
+VERSION = '0.4.2'
 EMBED = 'python-3.15.3-embed-amd64.zip'
 SHA256 = '7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50'
 APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'browser.py', 'browser_driver.cjs',
-             'detail.py', 'workbook.py', 'web/index.html')
+             'detail.py', 'planning.py', 'workbook.py', 'blg.py', 'web/index.html', 'web/style.css',
+             'web/shared.js', 'web/matrix.js', 'web/scenario.js', 'web/valuation.js', 'web/app.js')
 
 
 def build():
@@ -56,7 +57,7 @@ def build():
             shutil.copy2(ROOT / file, base)
         subprocess.run([str(runtime / 'python.exe'), '-B', '-c',
                         'import tkinter as tk, tkinter.filedialog, snc_assistant.app; '
-                        'root = tk.Tk(); root.withdraw(); root.destroy()'], cwd=base, check=True)
+                        'assert tk.Tcl().eval("info patchlevel")'], cwd=base, check=True)
         with ZipFile(Path(temp) / 'build.zip', 'w', ZIP_DEFLATED, compresslevel=6) as dest:
             for file in sorted(base.rglob('*')):
                 if not file.is_file() or file.suffix == '.pyc':

@@ -12,9 +12,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.cell.cell import Cell
+from openpyxl.styles import Alignment
 
-from .workbook import ProcessingError, _format_sheet, _identifier_value, _read_source, _set_literal
+from .planning import _append, _excel_number, _number, build_review, read_cartons
+
+from .workbook import ProcessingError, _format_sheet, _identifier_value, _read_source, _set_literal, save_review
 
 
 FIGURES = {
@@ -37,6 +39,11 @@ class DetailResult:
     risk_count: int
     changed_count: int = 0
     mode: str = 'detail'
+    assessed_products: int = 0
+    partial_products: int = 0
+    carton_options: int = 0
+    hold_count: int = 0
+    compared: bool = False
 
     def as_dict(self):
         return {key: str(value) if isinstance(value, Path) else value
@@ -93,25 +100,6 @@ def _bucket(value):
     return Bucket(label, None, None, False)
 
 
-def _number(cell):
-    value = cell.value
-    if cell.data_type in {'f', 'e'} or isinstance(value, bool) or value is None:
-        raise ValueError('数值缺失、公式或错误值')
-    if isinstance(value, (int, float)):
-        result = Decimal(str(value))
-    elif isinstance(value, str) and re.fullmatch(r'-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?', value.strip()):
-        result = Decimal(value.strip().replace('.', '').replace(',', '.'))
-    else:
-        raise ValueError('不是明确的 SNC 德式显示数值')
-    if not result.is_finite() or abs(result) > Decimal('100000000000000'):
-        raise ValueError('数值超出支持范围')
-    return result
-
-
-def _excel_number(value):
-    return int(value) if value == value.to_integral_value() else float(value)
-
-
 def _read_grid(source, location, expected_products):
     book = _read_source(source)
     try:
@@ -155,7 +143,7 @@ def _read_grid(source, location, expected_products):
                 products.add(product)
             else:
                 raise ProcessingError(f'{sheet.title}!{cell.coordinate} 出现未适配的行标签：{label!r}。')
-        if not products or not metrics or any(p not in {m.product for m in metrics} for p in products):
+        if not products or not metrics:
             raise ProcessingError('Detail 没有可识别的完整产品指标。')
         if expected_products is not None and len(products) != expected_products:
             raise ProcessingError(f'导出内 {len(products)} 个料号，与 SNC 总料号数 {expected_products} 不符；不报告全量成功。')
@@ -172,9 +160,7 @@ def _read_grid(source, location, expected_products):
                 if len(rows) != 1:
                     paused.add(product)
                     issues.append([product, location, '', figure, '', '库存指标缺失或不唯一，暂停该料号核对'])
-            if any(not b.valid for b in buckets):
-                paused.add(product)
-                issues.append([product, location, '', '时间桶', '', '存在无法识别的时间桶，暂停该料号核对'])
+
         return book, sheet, header_row, buckets, metrics, issues, products, paused
     except Exception:
         book.close()
@@ -190,17 +176,30 @@ def _stock_rows(metrics, buckets, products, issues, paused):
             continue
         for index, bucket in enumerate(buckets):
             try:
-                stock, minimum, maximum = (_number(rows[f].cells[index]) for f in STOCK_FIGURES)
+                if not bucket.valid:
+                    raise ValueError('时间桶无法识别')
+                values = []
+                errors = []
+                for figure in STOCK_FIGURES:
+                    source_cell = rows[figure].cells[index]
+                    try:
+                        values.append(_number(source_cell))
+                    except ValueError as exc:
+                        errors.append(f'{figure} ({source_cell.coordinate}) {exc}')
+                if errors:
+                    raise ValueError('、'.join(errors))
+                stock, minimum, maximum = values
                 if minimum < 0 or maximum < 0 or minimum > maximum:
                     raise ValueError('库存上下限无效')
             except ValueError as error:
-                paused.add(product)
                 issues.append([product, rows['Projected Stock'].location, rows['Projected Stock'].origin,
                                bucket.label, ' / '.join(str(rows[f].cells[index].value) for f in STOCK_FIGURES),
-                               f'{error}，暂停该料号全部库存判断'])
+                               f'{error}，仅暂停本列库存判断'])
                 continue
             if stock < 0:
                 status = '负库存'
+            elif stock == 0:
+                status = '零库存'
             elif stock < minimum:
                 status = '低于下限'
             elif stock > maximum:
@@ -215,19 +214,10 @@ def _stock_rows(metrics, buckets, products, issues, paused):
                             *map(_excel_number, (stock, minimum, maximum)), status,
                             _excel_number(max(Decimal(0), minimum - stock)),
                             rows['Projected Stock'].origin, bucket.status])
-        if product not in paused:
-            results.extend(pending)
+        if not pending:
+            paused.add(product)
+        results.extend(pending)
     return results
-
-
-def _append(sheet, values):
-    cells = []
-    for value in values:
-        cell = Cell(sheet, value=value)
-        if isinstance(value, str):
-            cell.data_type = 's'
-        cells.append(cell)
-    sheet.append(cells)
 
 
 def _compare(current, buckets, previous, previous_buckets):
@@ -313,8 +303,8 @@ def validate_detail_options(location, check_date, expected_products):
 
 
 def process_detail_export(source: Path, output_root: Path, *, location='DE01', check_date=None,
-                          previous=None, expected_products=None) -> DetailResult:
-    """Process an entire grid; never filter periods or calculate replenishment."""
+                          previous=None, expected_products=None, cartons=None, web=False) -> DetailResult:
+    """Process an entire grid; preserve all periods and model cartons without writes."""
     day = validate_detail_options(location, check_date, expected_products)
     source = Path(source).resolve()
     saved = None
@@ -326,6 +316,17 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
         target = run_dir / 'source' / source.name
         shutil.copyfile(source, target)
         saved = target
+        packs = {}
+        pack_note = '未提供箱规，仅列缺口'
+        if cartons:
+            cartons = Path(cartons).resolve()
+            if not cartons.is_file() or cartons.stat().st_size > 50 * 1024 * 1024:
+                raise ProcessingError('箱规文件不存在或超过 50 MB。')
+            pack_copy = run_dir / 'cartons' / cartons.name
+            pack_copy.parent.mkdir()
+            shutil.copyfile(cartons, pack_copy)
+            packs = read_cartons(pack_copy)
+            pack_note = f'{pack_copy} / SHA256 {hashlib.sha256(pack_copy.read_bytes()).hexdigest()}'
         book, sheet, header_row, buckets, metrics, issues, products, paused = _read_grid(saved, location, expected_products)
         result = Workbook()
         result.remove(result.active)
@@ -352,6 +353,7 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
             _append(changes, ['Product', 'Customer Location', 'Key Figure', 'Ship-From Location', '时间桶', '旧值', '新值', '差量', '变化比例', '状态'])
             previous_note = '未提供上一份来源文件'
             changed = []
+            history = None
             if previous:
                 previous = Path(previous).resolve()
                 if not previous.is_file() or previous.stat().st_size > 50 * 1024 * 1024:
@@ -360,8 +362,10 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
                 previous_folder.mkdir()
                 previous_copy = previous_folder / previous.name
                 shutil.copyfile(previous, previous_copy)
-                old_book, _, _, old_buckets, old_metrics, old_issues, _, _ = _read_grid(previous_copy, location, None)
+                old_book, _, _, old_buckets, old_metrics, old_issues, old_products, old_paused = _read_grid(previous_copy, location, None)
                 try:
+                    old_stocks = _stock_rows(old_metrics, old_buckets, old_products, [], old_paused)
+                    history = (old_metrics, old_buckets, old_stocks)
                     changed = _compare(metrics, buckets, old_metrics, old_buckets)
                     for row in changed:
                         _append(changes, row)
@@ -371,6 +375,8 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
                     old_book.close()
                 previous_note = f'采样差异；不代表后台修改时刻或原因。历史原件：{previous_copy}'
                 previous_hash = hashlib.sha256(previous_copy.read_bytes()).hexdigest()
+            if previous and not changed:
+                previous_note = '未检出差异。' + previous_note
             problems = result.create_sheet('问题记录')
             _append(problems, ['Product', 'Customer Location', '来源行', '字段或时间桶', '原始值', '原因'])
             for row in issues:
@@ -380,8 +386,12 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
             if day:
                 labels = [b.label for b in buckets if b.start and b.start <= day <= b.end]
                 coverage = '、'.join(labels) if labels else '待核实：周表未提供可覆盖核对日期的明确起止日期'
+            counts = build_review(result, metrics, buckets, products, stocks, packs, history)
             for row in [
-                ['项目', '记录'], ['来源文件', str(source)], ['保留原件', str(saved)],
+                ['项目', '记录'], ['箱规来源', pack_note], ['部分可核料号数', counts['partial_products']],
+                ['可核时间桶组合', len(stocks)], ['整箱试算条数', counts['carton_options']],
+                ['有计划且超限条数', counts['hold_count']],
+                ['来源文件', str(source)], ['保留原件', str(saved)],
                 ['来源 SHA256', hashlib.sha256(saved.read_bytes()).hexdigest()], ['客户地点', location],
                 ['处理时间', datetime.now().astimezone().isoformat(timespec='seconds')],
                 ['料号数', len(products)], ['指标行数', len(metrics)], ['全部时间桶数', len(buckets)],
@@ -394,12 +404,20 @@ def process_detail_export(source: Path, output_root: Path, *, location='DE01', c
                 ['变化记录条数', len(changed)],
             ]:
                 _append(audit, row)
-            for output_sheet in result:
+            for output_sheet in (original, detail, stock_sheet, changes, problems, audit):
                 _format_sheet(output_sheet)
-            output = run_dir / 'detail-review.xlsx'
-            _save_verified(result, output)
-            risk_count = sum(row[6] in {'低于下限', '负库存', '超过上限'} for row in stocks)
-            return DetailResult(run_dir, saved, output, len(products), len(buckets), len(metrics), len(issues), risk_count, len(changed))
+            problems.column_dimensions['F'].width = 96
+            for (cell,) in problems.iter_rows(min_row=2, min_col=6, max_col=6):
+                cell.alignment = Alignment(wrap_text=True, vertical='center')
+                problems.row_dimensions[cell.row].height = 56
+            if web:
+                output = run_dir / 'review.json'
+                save_review(result, output)
+            else:
+                output = run_dir / 'detail-review.xlsx'
+                _save_verified(result, output)
+            risk_count = sum(row[6] in {'低于下限', '负库存', '零库存', '超过上限'} for row in stocks)
+            return DetailResult(run_dir, saved, output, len(products), len(buckets), len(metrics), len(issues), risk_count, len(changed), compared=bool(previous), **counts)
         finally:
             book.close()
             result.close()
