@@ -16,6 +16,49 @@ function dispatchText(b,plan){
  return !Number.isFinite(plan)?'计划待核':plan?'按计划复核':'区间内，无计划量'
 }
 const adjusted=v=>Math.round(v*1e6)/1e6
+// Customer bands and dispatch actions always use the original SNC limits.
+function orderTarget(x,i){
+ return x.reserveActive?x.reserve?.target:x.m[1][i]
+}
+function needsOrder(x,i){
+ if(!x.reserveActive)return ['red','orange'].includes(x.s[i])
+ const target=orderTarget(x,i)
+ return weeks[i]!=='Initial'&&Number.isFinite(target)&&Number.isFinite(x.m[0][i])&&x.m[0][i]<target
+}
+function reserveOrders(plan){
+ if(!plan)return
+ orders=[]
+ for(const x of rows){
+  x.reserveActive=true
+  x.reserve=Object.hasOwn(plan.items,x.id)?plan.items[x.id]:null
+  const r=x.reserve
+  const raw=original['复核总览'].find(a=>a[0]===x.id)
+  x.a=raw.slice()
+  const conflict=r?.pack&&raw[7]&&r.pack!==raw[7]
+  x.a[7]=conflict?null:r?.pack
+  x.a[8]=!r?'未列入备库':conflict?'箱规冲突':r.pack?'已匹配':'装箱率待核'
+  x.a[9]=r?plan.sheet+' · 第 '+r.row+' 行':''
+  const [stock,,high,receipts,,,amount,balance,status]=x.m
+  for(let i=0;i<weeks.length;i++){
+   amount[i]=balance[i]=null
+   status[i]=!r?'未列入备库，不提示补单':weeks[i]==='Initial'?'初始值不试算':
+    !Number.isFinite(r.target)?'备库目标待核':!Number.isFinite(stock[i])?'库存待核':'达到备库目标'
+   if(!needsOrder(x,i))continue
+   const gap=r.target-stock[i],size=x.a[7]
+   const boxes=size?Math.ceil(gap/size):null
+   const qty=boxes?boxes*size:null
+   const after=qty?adjusted(stock[i]+qty):null
+   amount[i]=qty;balance[i]=after
+   const risk=qty?stock.findIndex((v,j)=>j>=i&&Number.isFinite(v)&&Number.isFinite(high[j])&&v+qty>high[j]):-1
+   const follow=risk>=0?numWeek(weeks[risk])+' 超客户上限，核对出货':x.s.slice(i).includes('wait')?'客户水位或库存待核':'表内未见超限'
+   status[i]=qty?'低于备库目标':x.a[8]
+   orders.push([x.id,weeks[i],status[i],stock[i],r.target,high[i],gap,size,boxes,qty,after,receipts[i],qty?follow:'核实每箱套数',x.a[9]])
+  }
+ }
+ const headings=original['补单试算'][0].slice()
+ headings[4]='最小备库数量';headings[5]='客户上限'
+ data['补单试算']=[headings,...orders]
+}
 function recalc(){
  const prior=original['业务周表'], updated=new Map()
  let simulatedOrders=[]
@@ -79,6 +122,7 @@ function recalc(){
  const headers=original['出货复核'][0].slice()
  if(edits.size)headers[3]='计划收货（含模拟）'
  data['出货复核']=[headers,...ship]
+ if(typeof reserve!=='undefined')reserveOrders(reserve)
 }
 function inspect(id,i){
  inspecting={id,i}
@@ -110,10 +154,11 @@ function live(){
  const delta=v-(Number.isFinite(old)?old:0)
  const value=adjusted(x.m[0][i]+delta-(edits.get(id)?.get(i)||0))
  const b=simulatedBand(value,x.m[1][i],x.m[2][i])
- const size=x.a[7],gap=adjusted(Math.max(0,x.m[1][i]-value))
+ const size=x.a[7],target=orderTarget(x,i)
+ const gap=Number.isFinite(target)?Math.max(0,target-value):0
  const count=size?Math.ceil(gap/size):0
- const risk=gap?` · 尚缺 ${n(gap)} 件`+(size?(value+count*size>x.m[2][i]?' · 整箱超限':` · 建议补 ${n(count*size)} 套（${count} 箱）`):' · '+esc(packReason(x))):''
- $('#live').innerHTML=`${tag(b)} 预计 ${n(value)} 件${risk}<small>${esc(dispatchText(b,Number.isFinite(old)||v?v:null))}${size&&delta%size?' · 非整箱调整，请核实':''}</small>`
+ const risk=gap?` · 尚缺 ${n(gap)} 件`+(size?(!x.reserveActive&&value+count*size>x.m[2][i]?' · 整箱超限':` · 建议补 ${n(count*size)} 套（${count} 箱）`):' · '+esc(packReason(x))):''
+ $('#live').innerHTML=`${tag(b)} 预计 ${n(value)} 件${x.reserveActive?(Number.isFinite(target)?' · 备库目标 '+n(target):' · '+(x.reserve?'目标待核':'未列入备库')):''}${risk}<small>${esc(dispatchText(b,Number.isFinite(old)||v?v:null))}${size&&delta%size?' · 非整箱调整，请核实':''}</small>`
  return delta
 }
 function changePlan(act){
@@ -238,11 +283,12 @@ function trace(x,i){
 // Projected Stock is the closing balance. Its week-to-week movement already nets demand.
 const overrides=new Map()
 function roll(x){
- const [stock,low,high,plan,demand,transit]=x.m
+ const [stock,customerLow,high,plan,demand,transit]=x.m
+ const low=x.reserveActive?weeks.map(()=>x.reserve?.target):customerLow
  const size=x.a[7]
  let carry=0,prev=null
  return weeks.map((week,i)=>{
-  if(week==='Initial'||x.s[i]==='wait'){
+  if(week==='Initial'||!Number.isFinite(low[i])||!Number.isFinite(stock[i])||(!x.reserveActive&&x.s[i]==='wait')){
    prev=null
    return null
   }
@@ -256,14 +302,14 @@ function roll(x){
    net=adjusted(prev+inbound+other-need)
    formula=`上周补后 ${n(prev)}${inbound?' + 在途 '+n(inbound):''}${other?' + 其他净变动 ('+n(other)+')':''} − 需求 ${n(need)} = ${n(net)}`
   }
-  const gap=adjusted(Math.max(0,low[i]-net))
+  const gap=Math.max(0,low[i]-net)
   const suggested=gap?(size?Math.ceil(gap/size)*size:null):0
-  const over=suggested>0&&adjusted(net+suggested)>high[i]
+  const over=!x.reserveActive&&suggested>0&&adjusted(net+suggested)>high[i]
   const auto=over?null:suggested
   const manual=overrides.has(key)
   const qty=manual?overrides.get(key):auto
   const after=adjusted(net+(qty??0))
-  const band=simulatedBand(after,low[i],high[i])
+  const band=simulatedBand(after,low[i],x.reserveActive?Infinity:high[i])
   const action=qty===null?(over?'整箱超限，待核':'箱规待核'):band==='gray'?'超限，暂停':band!=='green'?'仍需复核':manual?(size&&qty%size?'手填 · 非整箱':'手填试算'):qty?'整箱试算':'无需新增'
   carry=adjusted(carry+(qty??0))
   prev=after
@@ -280,10 +326,14 @@ function expanded(x,cols){
   return '建议补 '+n(r.qty)+' 套（'+n(r.qty/x.a[7])+' 箱）'
  }
  const line=(label,cell)=>`<tr class="extra"><td>${label}</td>${cols.map(cell).join('')}</tr>`
- let html=['最低库存','最高库存','计划收货','需求','在途'].map((t,j)=>line(t,i=>j===2?slot(x,i,true):`<td>${n(x.m[j+1][i])}</td>`)).join('')
+ let html=['客户最低库存','客户最高库存','计划收货','需求','在途'].map((t,j)=>line(t,i=>j===2?slot(x,i,true):`<td>${n(x.m[j+1][i])}</td>`)).join('')
  const field=(t,fn)=>line(t,i=>trial[i]?fn(trial[i],i):'<td>—</td>')
+ if(x.reserveActive){
+  html+=line('最小备库数量',()=>`<td>${x.reserve?n(x.reserve.target):'未列入'}</td>`)
+  if(!Number.isFinite(x.reserve?.target))return html+line('出货复核 · 计划',i=>`<td>${esc(x.m[9][i])}</td>`)
+ }
  html+=field('扣需求后 · 补前',r=>`<td title="${esc(r.formula)}">${n(r.net)}</td>`)
- html+=field('距离下限',r=>`<td>${r.gap?'还差 '+n(r.gap)+' 套':'已达下限'}</td>`)
+ html+=field(x.reserveActive?'距备库目标':'距离下限',r=>`<td>${r.gap?'还差 '+n(r.gap)+' 套':'已达目标'}</td>`)
  html+=field('补单建议',r=>`<td class="suggestion"><b>${esc(advice(r))}</b><small>${r.gap?(r.over?'整箱需 '+n(r.suggested)+' 套':x.a[7]?'每箱 '+n(x.a[7])+' 套':'至少需补 '+n(r.gap)+' 套'):''}</small></td>`)
  html+=field('试补套数 · 可改',(r,i)=>`<td class="increment"><button class="${r.manual?'custom':''}" data-act="trial" data-index="${i}" data-val="${esc(x.id)}" title="单击改套数，留空恢复自动">${r.qty===null?'填数量':n(r.qty)}</button></td>`)
  html+=field('补后库存 · 结转',r=>`<td><span class="rolling ${r.band}" title="${esc(r.formula)}">${r.qty===null?"未试补 · ":""}${n(r.after)}</span></td>`)

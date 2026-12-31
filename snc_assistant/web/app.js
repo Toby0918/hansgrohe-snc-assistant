@@ -19,6 +19,52 @@ function sync(){
  $('#go').disabled=busy
  $('#message').textContent=''
 }
+let reserve=null
+function reserveUpload(){
+ show(`<h2>导入备库表</h2><p>按型号对照周表。只读取最小备库数量和装箱率，公式取文件保存时的值。导入后本机记住这份备库表，后续周表沿用，换表会清空手填试补。</p>
+ <form id="reserveForm">${fileInput('reserveFile','备库计划 · Excel')}<p id="message" role="status"></p>
+ <button class="primary">核对型号</button></form>`)
+ $('#reserveFile').required=true
+}
+async function reservePanel(){
+ if(!reserve){
+  try{reserve=await api('reserve')}catch(e){notify(e.message);return}
+  if(!reserve)return reserveUpload()
+ }
+ const ids=Object.keys(reserve.items),matched=ids.filter(k=>byID.has(k)).length
+ show(`<h2>备库对照 · 试算</h2><p>${esc(reserve.file)} · ${esc(reserve.sheet)} · ${btn('newReserve','更换备库表','','blue')}</p>
+ <p>匹配 ${matched} 个 · 周表未列入备库 ${rows.length-matched} 个 · 备库表独有 ${ids.length-matched} 个</p>
+ <div class="toolbar"><select id="reserveWeek" aria-label="备库周次"><option value="">首个低于目标的周次</option>${weeks.map((w,i)=>w==='Initial'?'':`<option value="${i}" ${w===week?'selected':''}>${esc(numWeek(w))}</option>`).join('')}</select>
+ <select id="reserveKind" aria-label="备库筛选"><option>全部</option><option>低于目标</option><option>未列入备库</option><option>备库表独有</option><option>目标含小数</option><option>待核</option></select></div>
+ <p>按当前计划的预计库存与原始目标比较，按缺口向上取整箱。缺值不算零，装箱率冲突不试算。补单仅看本表列出的型号，出货仍按客户水位。</p>
+ <div id="reserveRows"></div>`,true)
+ reserveTable()
+}
+function reserveTable(){
+ const selected=$('#reserveWeek').value,kind=$('#reserveKind').value
+ const ids=new Set([...Object.keys(reserve.items),...byID.keys()])
+ const results=[]
+ for(const id of ids){
+  const x=byID.get(id),r=Object.hasOwn(reserve.items,id)?reserve.items[id]:null
+  const target=r?.target,pack=r?.pack
+  const valid=Number.isFinite(target)
+  const indices=x?weeks.map((_,i)=>i).filter(i=>weeks[i]!=='Initial'&&(selected===''||i===+selected)&&Number.isFinite(x.m[0][i])):[]
+  const i=indices.find(j=>x.m[0][j]<target)??indices[0]
+  const stock=x?.m[0][i]
+  const gap=valid&&Number.isFinite(stock)?Math.max(0,target-stock):null
+  const conflict=pack&&x?.a[7]&&pack!==x.a[7]
+  const boxes=gap&&pack&&!conflict?Math.ceil(gap/pack):null
+  const qty=boxes?boxes*pack:null
+  const over=qty&&Number.isFinite(x.m[2][i])&&stock+qty>x.m[2][i]
+  const status=!r?'未列入备库':!x?'备库表独有':!valid?'目标待核':gap===null?'库存待核':
+   conflict?'箱规冲突待核':!pack?'装箱率待核':over?'整箱超上限待核':gap?'低于目标':selected===''?'有效周均达标':'已达标'
+  if(kind!=='全部'&&!(kind==='低于目标'?gap>0:kind==='目标含小数'?valid&&!Number.isInteger(target):kind==='待核'?status.includes('待核'):kind===status))continue
+  results.push([id,status,i==null?null:numWeek(weeks[i]),stock,valid?n(target):null,gap,pack,boxes,qty,qty?stock+qty:null,r?.row])
+ }
+ results.sort((a,b)=>Number(b[5]>0)-Number(a[5]>0))
+ $('#reserveRows').innerHTML=`<p>共 ${results.length} 个型号 · 目标按套显示，最多显示三位小数，计算使用原值。</p>`+
+ table(['型号','状态','周次','预计库存','备库目标','缺口','套 / 箱','箱数','整箱试补','试补后','来源行'],results)
+}
 function showSheet(name){
  if(!data[name])return
  sheetName=name
@@ -26,7 +72,7 @@ function showSheet(name){
  show(`<h2>${esc(name)}${edits.size?(['补单试算','出货复核'].includes(name)?' · 模拟':' · 原始记录'):''}</h2><div class="line tools"><input id="filter" type="search" placeholder="搜索所有列" value="${esc(sheetFilter)}"><small>共 ${n(filtered.length)} 条</small></div>${table(headers,filtered.slice(sheetPage*60,sheetPage*60+60))}<div class="line sheetnav">${sheetPage?btn('sheetPage','上一页','-1'):''}${(sheetPage+1)*60<filtered.length?btn('sheetPage','下一页','1'):''}</div>`,true)
 }
 function more(){
- const names=['补单试算','出货复核','复核总览','指标明细','变化记录','问题记录','处理记录','使用与计算说明'].filter(t=>data[t])
+ const names=['补单试算','出货复核',...(reserve?[]:['复核总览']),'指标明细','变化记录','问题记录','处理记录','使用与计算说明'].filter(t=>data[t])
  show(`<h2>数据与说明</h2><p>${esc(summary.source_name)} · 仅统计文件内数据</p><div class="menulist">${names.map(t=>btn('sheet',t+icon('next'),t)).join('')}${btn('folder','打开本次原件目录'+icon('folder'))}</div>`)
 }
 function repaint(){render()}
@@ -72,6 +118,8 @@ document.addEventListener('click',async e=>{
  case 'backStock':paintStock();return
  case 'stock':await valuation();return
  case 'stockImport':uploadStock();return
+ case 'reserve':reservePanel();return
+ case 'newReserve':reserveUpload();return
  case 'packs':showPacks();return
  case 'missing':onlyMissing=!onlyMissing;paintStock();return
  case 'tab':clearChoices();tab=val;week='';page=0;break
@@ -102,12 +150,20 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  if(['mode','kind'].includes(e.target.id))sync()
  if(e.target.id==='week'){week=e.target.value;if(week==='Initial'){clearChoices();showFilters=false}page=0;render()}
+ if(['reserveWeek','reserveKind'].includes(e.target.id)){reserveTable();return}
  if(e.target.id==='compareMonth'){compareMonth=e.target.value;paintStock()}
  if(e.target.id==='periodMode'){periodMode=e.target.value;periodKey='';paintStock()}
  if(e.target.id==='periodKey'){periodKey=e.target.value;paintStock()}
 })
 document.addEventListener('submit',async e=>{
  e.preventDefault()
+ if(e.target.id==='reserveForm'){
+  try{
+   const result=await api('reserve',{file:$('#reserveFile').value.trim()})
+   if(e.target.isConnected){reserve=result;overrides.clear();recalc();render();reservePanel()}
+  }catch(err){if(e.target.isConnected)$('#message').textContent=err.message}
+  return
+ }
  if(e.target.id==='ratesForm'){await saveRates(e.target);return}
  if(e.target.id==='stockForm'){await saveStock();return}
  const val=id=>$('#'+id).value.trim()
@@ -129,7 +185,9 @@ async function refresh(){
  else if(last.busy||last.stage!==state.stage){notify('');if($('#message'))$('#message').textContent=state.stage==='ready'?state.message:''}
  if(state.result&&summary?.run_id!==state.result.run_id){
  const d=await api('review')
- setup(d,state.result);repaint()
+ const targets=await api('reserve')
+ reserve=targets
+ setup(d,state.result);reserveOrders(reserve);repaint()
  if(summary.product_count===1)notify('文件只含一个料号，请确认 SNC 查询范围。')
  }
  }catch(err){notify('无法读取复核结果。'+err.message)}

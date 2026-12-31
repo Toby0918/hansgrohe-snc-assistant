@@ -88,6 +88,26 @@ const assert = require('node:assert/strict');
     assert.ok((await p.innerText('dialog')).includes('-$25.00'));
     assert.ok((await p.innerText('dialog')).includes('-80.00%'));
     await action('close');
+    await action('reserve');
+    await p.fill('#reserveFile', process.argv[7]);
+    await p.click('#reserveForm .primary');
+    await p.waitForSelector('#reserveRows');
+    await action('close');
+    const check = await p.evaluate(() => {
+      const x = byID.get('000123');
+      const weekIndex = weeks.indexOf('W:44.2026');
+      return [orders.map(o => o[0]), roll(x)[weekIndex].qty, x.m[1][weekIndex],
+              x.m[6][weekIndex], rows.filter(r => !r.reserve).every(r => roll(r).every(v => !v))];
+    });
+    assert.deepEqual(check, [['000123'], 4, 61, 4, true]);
+    await cells.first().click();
+    await p.fill('#inlineQty','4');
+    await p.press('#inlineQty','Enter');
+    assert.deepEqual(await p.evaluate(() => [orders.length, byID.get('000123').s[weeks.indexOf('W:44.2026')]]), [0, 'orange']);
+    await p.reload();
+    await p.waitForSelector('.matrix');
+    assert.equal(await p.evaluate(() => orders.length), 1);
+    assert.match(await p.innerText('.heading'), /targets.xlsx/);
     await p.setViewportSize({width:390,height:844});
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);

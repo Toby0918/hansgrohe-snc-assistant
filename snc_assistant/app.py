@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import update, __version__
 from .browser import BrowserSession
+from .reserve import read_reserve
 from .blg import amend_prices, history, store_snapshot
 from .detail import process_detail_export, validate_detail_options
 from .workbook import ProcessingError, process_export, web_range
@@ -221,6 +222,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/blg':
             if self._authenticated():
                 self._respond(200, history(self.server.controller.blg_dir))
+        elif self.path == '/api/reserve':
+            if self._authenticated():
+                sample = self.server.controller.local_dir / 'reserve-preview.json'
+                self._respond(200, sample.read_text(encoding='utf-8') if sample.exists() else None)
         elif self.path == '/api/review':
             if not self._authenticated():
                 return
@@ -287,6 +292,19 @@ class Handler(BaseHTTPRequestHandler):
             controller = self.server.controller
             if self.path in ('/api/update-check', '/api/update-install'):
                 self._update_app(data)
+            elif self.path == '/api/reserve':
+                targets = read_reserve(data.get('file', ''))
+                review = controller.state().get('result')
+                if not review:
+                    raise ProcessingError('请先导入周表。')
+                report = json.loads(Path(review['output_file']).read_text(encoding='utf-8'))
+                if not any(row[0] in targets['items'] for row in report.get('复核总览', [])[1:]):
+                    raise ProcessingError('备库表与当前周表没有匹配的型号，请检查文件。')
+                dest = controller.local_dir / 'reserve-preview.json'
+                temp = dest.with_suffix('.tmp')
+                temp.write_text(json.dumps(targets, ensure_ascii=False), encoding='utf-8')
+                temp.replace(dest)
+                self._respond(200, targets)
             elif self.path == '/api/blg':
                 if not data.get('price'):
                     data['price'] = controller.state().get('cartons')

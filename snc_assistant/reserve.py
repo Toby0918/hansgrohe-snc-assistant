@@ -1,0 +1,46 @@
+"""Read a supplied target list without following external Excel references."""
+from math import isfinite
+from pathlib import Path
+
+from .workbook import ProcessingError, _identifier_value, _read_source
+
+
+def read_reserve(path):
+    path = Path(path)
+    book = _read_source(path, data_only=True)
+    try:
+        required = ('型号', '最小备库数量', '装箱率')
+        matches = []
+        for sheet in book:
+            if sheet.max_column > 512 or sheet.max_row > 100000:
+                continue
+            headers = [str(c.value).strip() for c in sheet[1]]
+            if all(k in headers for k in required):
+                if any(headers.count(k) != 1 for k in required):
+                    raise ProcessingError('备库表有重复列，请先核对。')
+                matches.append((sheet, [headers.index(k) for k in required]))
+        if len(matches) != 1:
+            raise ProcessingError('请提供一张含型号、最小备库数量和装箱率的备库工作表。')
+        sheet, columns = matches[0]
+        items = {}
+        for row in sheet.iter_rows(min_row=2):
+            code, target, pack = (row[i] for i in columns)
+            if all(c.value is None for c in row):
+                continue
+            if code.value in ('合计', '总计'):
+                continue
+            key = str(_identifier_value(code, 'Product') or '').strip()
+            if not key or code.data_type == 'e' or key in items:
+                raise ProcessingError(f'第 {code.row} 行型号缺失、错误或重复，请核对。')
+            def number(cell, integer=False):
+                v = cell.value
+                if type(v) in (float, int) and isfinite(v) and 0 <= v <= 10**12:
+                    if not integer or (v > 0 and int(v) == v):
+                        return v
+                return None
+            items[key] = dict(target=number(target), pack=number(pack, True), row=code.row)
+        if not items:
+            raise ProcessingError('没有可读取的备库型号。')
+        return dict(file=path.name, sheet=sheet.title, items=items)
+    finally:
+        book.close()

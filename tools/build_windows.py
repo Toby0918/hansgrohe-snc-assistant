@@ -16,7 +16,7 @@ CACHE = ROOT / '.local' / 'release315'
 VERSION = runpy.run_path(str(ROOT / 'snc_assistant/__init__.py'))['__version__']
 EMBED = 'python-3.15.3-embed-amd64.zip'
 SHA256 = '7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50'
-APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'update.py', 'browser.py', 'browser_driver.cjs',
+APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'update.py', 'reserve.py', 'browser.py', 'browser_driver.cjs',
              'detail.py', 'planning.py', 'workbook.py', 'blg.py', 'web/index.html', 'web/style.css',
              'web/shared.js', 'web/matrix.js', 'web/scenario.js', 'web/valuation.js', 'web/app.js')
 

@@ -129,14 +129,14 @@ def _format_sheet(sheet):
         sheet.column_dimensions[get_column_letter(index)].width = min(54, max(16, width + 2))
 
 
-def _read_source(source: Path):
+def _read_source(source: Path, *, data_only=False):
     if source.suffix.lower() != '.xlsx':
         raise ProcessingError('当前支持 .xlsx 导出，请使用 Export to Microsoft Excel。')
     try:
         with zipfile.ZipFile(source) as archive:
             if sum(info.file_size for info in archive.infolist()) > 128 * 1024 * 1024:
                 raise ProcessingError('工作簿解压后过大，请缩小导出范围。')
-        return load_workbook(source, data_only=False, keep_links=False)
+        return load_workbook(source, data_only=data_only, keep_links=False)
     except ProcessingError:
         raise
     except Exception:
