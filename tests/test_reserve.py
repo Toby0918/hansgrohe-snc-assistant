@@ -23,3 +23,12 @@ class ReserveTests(unittest.TestCase):
     def test_ambiguous_model(self):
         with self.assertRaises(ProcessingError):
             self.load(['001', 10, 8], ['001', 20, 8])
+
+    def test_shared_pack_headers(self):
+        from snc_assistant.planning import read_cartons
+        with tempfile.TemporaryDirectory() as tmp:
+            file = workbook(Path(tmp) / 'plan.xlsx',
+                            [['Product','最小备库数量','单箱数量'],['001',22,'24'],['002',8,'=1+1']])
+            self.assertEqual(read_reserve(file)['items']['001']['pack'],24)
+            self.assertEqual(read_cartons(Path(file))['001'][0],24)
+            self.assertIsNone(read_cartons(Path(file))['002'][0])

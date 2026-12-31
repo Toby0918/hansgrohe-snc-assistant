@@ -35,9 +35,9 @@ function reserveOrders(plan){
   const raw=original['复核总览'].find(a=>a[0]===x.id)
   x.a=raw.slice()
   const conflict=r?.pack&&raw[7]&&r.pack!==raw[7]
-  x.a[7]=conflict?null:r?.pack
-  x.a[8]=!r?'未列入备库':conflict?'箱规冲突':r.pack?'已匹配':'装箱率待核'
-  x.a[9]=r?plan.sheet+' · 第 '+r.row+' 行':''
+  x.a[7]=conflict?null:r?(r.pack||raw[7]):null
+  x.a[8]=!r?'未列入备库':conflict?'箱规冲突':r.pack?'备库表':raw[7]?'装箱率表':'缺每箱套数'
+  x.a[9]=!r?'':conflict?'备库表 '+r.pack+' 套，装箱率表 '+raw[7]+' 套':r.pack?plan.sheet+' · '+(r.pack_cell||('第 '+r.row+' 行')):raw[9]||'备库表无有效值'
   const [stock,,high,receipts,,,amount,balance,status]=x.m
   for(let i=0;i<weeks.length;i++){
    amount[i]=balance[i]=null
@@ -334,7 +334,7 @@ function expanded(x,cols){
  }
  html+=field('扣需求后 · 补前',r=>`<td title="${esc(r.formula)}">${n(r.net)}</td>`)
  html+=field(x.reserveActive?'距备库目标':'距离下限',r=>`<td>${r.gap?'还差 '+n(r.gap)+' 套':'已达目标'}</td>`)
- html+=field('补单建议',r=>`<td class="suggestion"><b>${esc(advice(r))}</b><small>${r.gap?(r.over?'整箱需 '+n(r.suggested)+' 套':x.a[7]?'每箱 '+n(x.a[7])+' 套':'至少需补 '+n(r.gap)+' 套'):''}</small></td>`)
+ html+=field('补单建议',(r,i)=>`<td class="suggestion" data-index="${i}" data-val="${esc(x.id)}"><b>${esc(advice(r))}</b><small>${r.gap?(r.over?'整箱需 '+n(r.suggested)+' 套':x.a[7]?'每箱 '+n(x.a[7])+' 套':'至少需补 '+n(r.gap)+' 套'):''}</small></td>`)
  html+=field('试补套数 · 可改',(r,i)=>`<td class="increment"><button class="${r.manual?'custom':''}" data-act="trial" data-index="${i}" data-val="${esc(x.id)}" title="单击改套数，留空恢复自动">${r.qty===null?'填数量':n(r.qty)}</button></td>`)
  html+=field('补后库存 · 结转',r=>`<td><span class="rolling ${r.band}" title="${esc(r.formula)}">${r.qty===null?"未试补 · ":""}${n(r.after)}</span></td>`)
 

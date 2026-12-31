@@ -11,7 +11,7 @@ function setup(d,r){
  if(!data['业务周表'])return
  const instructions=data['使用与计算说明']
  if(instructions){
-  instructions[1][1]='点料号展开各指标，单击库存数字改计划，点 ⓘ 查看详情。先检查待核，再看缺口和暂停排柜。'
+  instructions[1][1]='首次导入周表和备库表，后续只换周表。悬停看建议，点击展开详情，单击库存数字改计划。'
   for(const row of instructions)if(row[0]==='绿')row[1]='预计库存为正且位于上下限之间，含边界。'
   instructions.push(['逐周结转','展开料号后，按上周补后余额加本周原表净变动结转。Demand 已含在净变动里。蓝色增量仅改结转试算，清空恢复自动，顶部统计仍按计划。'],['调整计划','有原计划时输入调整后的总件数，空白时仅填新增量。应用后按周累计差额，缺值保持待核。刷新还原。'],
    ['提前收货','从下一列移入时，两周自动等量增减。单周撤销仅恢复该周，完整撤回请用全部还原。'],
@@ -71,7 +71,7 @@ function detail(id,i){
 }
 function table(headers,body){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(c=>`<td>${n(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
 function render(){stage.innerHTML=variants[current]()}
-function frame(view){if(!data)return `<header><div class="wide line">${brand()}${updateButton()}</div></header><main class="welcome"><div class="mark">${icon('logo')}</div><h1>SNC 库存复核</h1><p>选择一份 SNC 周表，查看补单和出货提醒。</p>${btn('import','导入周表','','primary')}${btn('stock','BLG 金额','','blue')}</main>`
+function frame(view){if(!data)return `<header><div class="wide line">${brand()}${updateButton()}</div></header><main class="welcome"><div class="mark">${icon('logo')}</div><h1>SNC 库存复核</h1><p>首次选择 SNC 周表和备库计划，以后只需换周表。</p>${btn('import','导入周表','','primary')}${btn('stock','BLG 金额','','blue')}</main>`
  if(data['筛选清单']){const [h,...r]=data['筛选清单'];return topbar()+`<main class="wide"><h1>发货清单</h1><p>${esc(summary.source_name)} · 匹配 ${r.length} 条</p><div class="panel">${table(h,r.slice(page*40,page*40+40))}${paging(r.length,40)}</div></main>`}
  return view()}
 const variants=[()=>frame(shippingView?shipping:simpleView?simpleOrders:matrix)]

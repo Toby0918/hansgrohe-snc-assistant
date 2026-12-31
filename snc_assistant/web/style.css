@@ -145,3 +145,14 @@ form summary{cursor:pointer;color:#066be8;font-weight:500}#go{margin-top:10px}
  .orderMain .heading>div,.orderMain h2{width:100%}
  .orderMath,.orderPending{padding:14px}
 }
+#weekTip{position:fixed;z-index:9000;pointer-events:none;padding:15px 18px;background:#17283bf5;color:#fff;box-shadow:0 10px 30px #122d5633;border-radius:15px;font-size:13px;line-height:1.85;max-width:95vw}
+#weekTip strong,#weekTip small{display:block}
+#weekTip small{color:#c2daf5}
+#weekTip strong{font-size:17px}
+.weekHint{padding:9px 20px;color:#254e79;background:#eef6ff;font-size:13px}
+.panel.largeGrid{position:fixed;inset:0;margin:0;z-index:2000;border-radius:0;display:flex;flex-direction:column;overflow:auto;background:white}
+.panel.largeGrid>.matrix{flex:1;max-height:none;min-height:200px}
+.largeGrid .cell{min-height:26px}
+.largeGrid .matrix td{padding-block:1px}
+.overview .toolbar{flex-wrap:wrap}
+body:has(.largeGrid){overflow:hidden}

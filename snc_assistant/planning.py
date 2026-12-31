@@ -60,6 +60,16 @@ def read_cartons(path):
             aliases = {'product':'Product', 'material':'Material', '料号p/n':'料号',
                        '每箱套数':'单箱数量', '每箱件数':'单箱数量', '每箱数量':'单箱数量'}
             names = [''.join(str(c.value).split()) for c in sheet[1]]
+            if {'最小备库数量', '最小备库量'}.intersection(names) and {'装箱率','单箱数量','每箱数量','每箱套数'}.intersection(names):
+                # A reserve workbook supplied in the carton field may contain external
+                # lookups. Use its saved results only, without executing formulas.
+                from .reserve import read_reserve
+                plan = read_reserve(path)
+                for product, item in plan['items'].items():
+                    entries[product].append((item['pack'], f"{plan['sheet']}!{item['pack_cell']}"))
+                found = True
+                continue
+            aliases['装箱率'] = '单箱数量'
             headers = [aliases.get(name.lower(), name) for name in names]
             if '单箱数量' not in headers:
                 continue

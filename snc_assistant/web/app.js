@@ -5,7 +5,8 @@ const generated=()=>`<h2>导入周表</h2><p>自动统计文件中的不同料�
 <div id="local">${fileInput('source','Detail / Grid 原始周表')}</div>
 <div id="online" hidden>${btn('browser','打开 SNC 窗口','','blue')}<p>登录并查询全部目标料号，展开指标后返回此页。</p></div>
 
-${fileInput('runReserve','备库计划（首次选择，以后留空沿用）')}
+${fileInput('runReserve','备库计划（含装箱率，首次选择即可）')}
+<small>${reserve?'已记住 '+esc(reserve.file)+'，留空沿用。':'首次请选择备库表。新安装不会自带业务数据。'}</small>
 <details><summary>装箱率、历史周表和核对日期（可选）</summary>
 ${fileInput('cartons','装箱率表（核对箱规）')}
 <small>这里选择周表要用的装箱率表。只在 BLG 导入价格表不会更新周表箱规。</small>
@@ -76,7 +77,7 @@ function showSheet(name){
 }
 function more(){
  const names=['补单试算','出货复核',...(reserve?[]:['复核总览']),'指标明细','变化记录','问题记录','处理记录','使用与计算说明'].filter(t=>data[t])
- show(`<h2>数据与说明</h2><p>${esc(summary.source_name)} · 仅统计文件内数据</p><div class="menulist">${names.map(t=>btn('sheet',t+icon('next'),t)).join('')}${btn('folder','打开本次原件目录'+icon('folder'))}</div>`)
+ show(`<h2>数据与说明</h2><p>首次一起选周表和备库计划，以后只换周表。备库表已有每箱套数时，无需再传装箱率表。请先检查「核对箱规」。</p><p>补单清单逐周结转。周表选中一周后，后四周用于参考。悬停看建议，全屏按 Esc 退出。导出 Excel 包含当前筛选的全部页。</p><p>超上限且当周有计划收货才提示暂停排柜。在途数量已计入预计库存。</p><p>${esc(summary.source_name)} · 仅统计文件内数据</p><div class="menulist">${names.map(t=>btn('sheet',t+icon('next'),t)).join('')}${btn('folder','打开本次原件目录'+icon('folder'))}</div>`)
 }
 function repaint(){render()}
 function reset(){clearChoices();page=0;tab='全部';query=week=openID=''}
@@ -90,6 +91,9 @@ document.addEventListener('click',async e=>{
  const {act,val,index}=el.dataset
  try{
  switch(act){
+ case 'excel':await exportVisible();return
+ case 'largeGrid':largeGrid=!largeGrid;break
+ case 'allHigh':clearChoices();tab='全部';selectedBands.add('gray');showFilters=true;page=0;break
  case 'actionFilter':case 'bandFilter':{
   const picks=act==='actionFilter'?selectedActions:selectedBands
   if(!val)picks.clear()
@@ -179,6 +183,7 @@ document.addEventListener('submit',async e=>{
 })
 modal.addEventListener('click',e=>{if(!updating&&e.target===modal&&e.target.closest('dialog')&&!modal.matches(':hover'))modal.close()})
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&largeGrid&&!modal.open&&!editing){largeGrid=false;render()}
  if(e.target.id==='quantity'&&e.key==='Enter'){e.preventDefault();changePlan('apply')}
 })
 async function refresh(){

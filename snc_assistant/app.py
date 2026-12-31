@@ -186,6 +186,49 @@ class Controller:
         self._thread.join(timeout=15)
 
 
+def export_table(data):
+    from io import BytesIO
+    from math import isfinite
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    rows = data.get('rows')
+    if (not isinstance(rows, list) or not 2 <= len(rows) <= 60000
+            or not isinstance(rows[0], list) or not 1 <= len(rows[0]) <= 110
+            or len(rows) * len(rows[0]) > 600000):
+        raise ProcessingError('没有可导出的记录或范围过大，请调整筛选。')
+    book = Workbook()
+    sheet = book.active
+    sheet.title = '筛选结果'
+    sheet.freeze_panes = 'B2'
+    header = PatternFill('solid', fgColor='175B99')
+    white = Font(color='FFFFFF', bold=True)
+    widths = [14] * len(rows[0])
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, list) or len(row) != len(widths):
+            raise ProcessingError('导出列数不一致。')
+        for j, value in enumerate(row, 1):
+            if value is None:
+                continue
+            cell = sheet.cell(i, j)
+            if isinstance(value, str) and len(value) <= 32767:
+                cell.value = value
+                cell.data_type = 's'
+                widths[j-1] = max(widths[j-1], min(56, 3 + 2*len(value)))
+            elif type(value) in (int,float) and isfinite(value):
+                cell.value = value
+            else:
+                raise ProcessingError('导出数据类型有误。')
+            if i == 1:
+                cell.fill, cell.font = header, white
+    for j, width in enumerate(widths, 1):
+        sheet.column_dimensions[get_column_letter(j)].width = width
+    sheet.auto_filter.ref = sheet.dimensions
+    stream = BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'SNC-Assistant'
 
@@ -193,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _respond(self, status, body, content_type='application/json; charset=utf-8'):
-        data = body.encode('utf-8') if isinstance(body, str) else json.dumps(body, ensure_ascii=False).encode('utf-8')
+        data = body if isinstance(body, bytes) else (body.encode('utf-8') if isinstance(body, str) else json.dumps(body, ensure_ascii=False).encode('utf-8'))
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(data)))
@@ -296,7 +339,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != 'application/json':
                 raise ProcessingError('请求内容格式不正确。')
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 16384:
+            if not 0 < size <= (12_000_000 if self.path == '/api/export' else 16384):
                 raise ProcessingError('请求大小不正确。')
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -304,6 +347,8 @@ class Handler(BaseHTTPRequestHandler):
             controller = self.server.controller
             if self.path in ('/api/update-check', '/api/update-install'):
                 self._update_app(data)
+            elif self.path == '/api/export':
+                self._respond(200, export_table(data), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             elif self.path == '/api/reserve':
                 targets = read_reserve(data.get('file', ''))
                 review = controller.state().get('result')
