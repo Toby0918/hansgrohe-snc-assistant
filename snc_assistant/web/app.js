@@ -83,6 +83,8 @@ document.addEventListener('click',async e=>{
  case 'sheet':sheetFilter='';sheetPage=0;showSheet(val);return
  case 'sheetPage':sheetPage+=Number(val);showSheet(sheetName);return
  case 'close':modal.close();return
+ case 'update':return checkUpdate()
+ case 'installUpdate':return installUpdate()
  case 'folder':await api('open-folder',{});return
  case 'browser':await api('browser',{});await refresh();return
  case 'browse':{const v=await api('choose-file',{});if(v.path&&$('#'+val)){$('#'+val).value=v.path;if(val==='stock')suggestDay()}return}
@@ -113,12 +115,12 @@ document.addEventListener('submit',async e=>{
  if(val('cartons'))body.cartons=val('cartons')
  try{await api('run',body);modal.close();notify('正在处理…');await refresh()}catch(err){$('#message').textContent=err.message}
 })
-modal.addEventListener('click',e=>{if(e.target===modal&&e.target.closest('dialog')&&!modal.matches(':hover'))modal.close()})
+modal.addEventListener('click',e=>{if(!updating&&e.target===modal&&e.target.closest('dialog')&&!modal.matches(':hover'))modal.close()})
 document.addEventListener('keydown',e=>{
  if(e.target.id==='quantity'&&e.key==='Enter'){e.preventDefault();changePlan('apply')}
 })
 async function refresh(){
- if(loading)return
+ if(loading||updating)return
  loading=true
  try{
  const last=state;state=await api('state');busy=state.busy
@@ -133,5 +135,51 @@ async function refresh(){
  }catch(err){notify('无法读取复核结果。'+err.message)}
  finally{loading=false}
 }
-render();refresh();setInterval(refresh,1800)
 
+
+
+let release=null,updating=false
+const releasesURL='https://github.com/Toby0918/hansgrohe-snc-assistant/releases'
+const releaseLink=()=>`<a href="${releasesURL}" target="_blank" rel="noopener noreferrer">查看 GitHub 发布页 ↗</a>`
+async function checkUpdate(){
+ if(updating)return
+ show('<h2>检查更新</h2><p id="updateStatus" role="status">正在连接 GitHub…</p>')
+ const status=$('#updateStatus')
+ try{
+  const r=await api('update-check',{})
+  if(!modal.open||!status.isConnected)return
+  release=r
+  const action=r.available&&r.installable?
+   `<p>更新后自动重启。保留本机周表和 BLG 记录，临时试算将清空。请先关闭其他助手窗口。</p>${btn('installUpdate','更新并重启 · '+(r.size/1048576).toFixed(1)+' MB','','primary')}`:
+   r.available?'<p>请在 Windows 完整版中用 Start.cmd 启动后安装更新。</p>':''
+  show(`<h2>${r.available?'发现新版 '+esc(r.latest):'已是最新版本'}</h2><p>当前版本 v${esc(r.current)} · GitHub 最新发布 ${esc(r.latest)}</p>${action}<p>${releaseLink()}</p>`)
+ }catch(e){
+  if(modal.open&&status.isConnected)show(`<h2>无法检查更新</h2><p>${esc(e.message)}</p>${btn('update','重试','','primary')} ${releaseLink()}`)
+ }
+}
+modal.addEventListener('cancel',e=>{if(updating)e.preventDefault()})
+async function installUpdate(){
+ if(updating||!release?.available)return
+ updating=true
+ show('<h2>正在更新</h2><p id="progress" role="status">正在下载安装包并校验，请保持启动窗口打开。</p>')
+ modal.querySelector('.close').disabled=true
+ try{
+  await api('update-install',{tag:release.latest,digest:release.digest})
+ }catch(e){
+  updating=false
+  show(`<h2>更新未完成</h2><p>${esc(e.message)}</p>${btn('update','重新检查','','primary')} ${releaseLink()}`)
+  return
+ }
+ $('#progress').textContent='校验通过，正在重启助手…'
+ for(let i=0;i<60;i++){
+  await new Promise(resolve=>setTimeout(resolve,750))
+  try{
+   const res=await fetch('/api/state',{headers:{'X-SNC-Token':TOKEN},signal:AbortSignal.timeout(2000)})
+   if(res.status===403){location.reload();return}
+  }catch{}
+ }
+ updating=false
+ show('<h2>未能确认重启</h2><p>请退出助手并重新打开原来的 Start.cmd。若无法启动，可在安装目录运行 Start.cmd --rollback 回到初始版本。</p>')
+}
+
+render();refresh();setInterval(refresh,1800)

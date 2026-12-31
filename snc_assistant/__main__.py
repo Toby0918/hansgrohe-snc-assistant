@@ -25,7 +25,9 @@ def main():
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--portal-url', default='https://portal1.hansgrohe.com/')
     args = parser.parse_args()
-    local = Path(__file__).resolve().parent.parent / '.local'
+    base = Path(__file__).resolve().parent.parent
+    root = Path(os.environ.get('SNC_INSTALL_ROOT', base))
+    local = root / '.local'
     (local / 'tmp').mkdir(parents=True, exist_ok=True)
     tempfile.tempdir = str(local / 'tmp')
     os.environ['TEMP'] = os.environ['TMP'] = tempfile.tempdir
@@ -51,6 +53,10 @@ def main():
     url = f'http://127.0.0.1:{server.server_port}'
     print(f'SNC 助手已启动：{url}', flush=True)
     (local / 'server.json').write_text(json.dumps({'url': url, 'pid': os.getpid()}), encoding='utf-8')
+    if base.parent == root / '.updates':
+        marker = base / 'active.tmp'
+        marker.write_text(base.name, encoding='ascii')
+        marker.replace(base.parent / 'active.txt')
     if not args.no_open:
         webbrowser.open(url)
     try:
@@ -60,6 +66,10 @@ def main():
     finally:
         server.server_close()
         server.controller.close()
+    if server.restart_key:
+        ticket = root / '.updates' / f'{os.getpid()}.txt'
+        ticket.write_text(f'{server.restart_key} {server.server_port}', encoding='ascii')
+        return 42
     return 0
 
 

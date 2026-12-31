@@ -113,3 +113,10 @@ form summary{cursor:pointer;color:#066be8;font-weight:500}#go{margin-top:10px}
 .monthPick{display:flex;align-items:center;gap:10px;font-size:14px;margin:14px 0}
 #dayHint{color:#155ca3;line-height:1.55}
 @media(max-width:760px){#stage .matrix td:first-child .firstAdvice{white-space:normal;width:112px}}
+
+@media(max-width:600px){
+ #stage header .wide.line{height:auto;min-height:58px;flex-wrap:wrap;padding:8px 0;gap:6px}
+ #stage header .actions{gap:3px;flex-wrap:wrap}
+ #stage header .actions button{padding:8px 7px;font-size:12px}
+ #stage header .actions .primary svg{display:none}
+}

@@ -2,7 +2,7 @@
 setlocal
 pushd "%~dp0" || exit /b 1
 if exist "runtime\python.exe" (
-    "runtime\python.exe" -B -m snc_assistant %*
+    "runtime\python.exe" -B launcher.py %*
 ) else (
     powershell.exe -NoProfile -File "%~dp0Start.ps1" %*
 )

@@ -11,6 +11,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import update, __version__
 from .browser import BrowserSession
 from .blg import amend_prices, history, store_snapshot
 from .detail import process_detail_export, validate_detail_options
@@ -235,13 +236,45 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(404, {'error': '复核记录不存在，请重新导入。'})
         elif self.path == '/api/state':
             if self._authenticated():
-                self._respond(200, self.server.controller.state())
+                self._respond(200, dict(self.server.controller.state(), version=__version__))
         else:
             self._respond(404, {'error': '页面不存在。'})
+
+    def _update_app(self, data):
+        try:
+            if self.path == '/api/update-check':
+                self._respond(200, update.latest())
+                return
+            if self.server.controller.state()['busy']:
+                raise ProcessingError('请等当前任务结束后再更新。')
+            key = update.install(data.get('tag'), data.get('digest'))
+        except ProcessingError:
+            raise
+        except Exception as exc:
+            raise ProcessingError('更新未完成，请检查 GitHub 连接和目录写入权限。原版本仍可使用。') from exc
+        self.server.restart_key = key
+        try:
+            self._respond(200, {'restarting': True})
+        finally:
+            self.server.shutdown()
 
     def do_POST(self):
         if not self._authenticated():
             return
+        if self.path == '/api/update-check':
+            return self._post()
+        if not self.server.write_lock.acquire(blocking=False):
+            self._respond(409, {'error':'正在处理其他操作，请稍后重试。'})
+            return
+        try:
+            if self.server.restart_key:
+                self._respond(409, {'error':'正在重启。'})
+                return
+            self._post()
+        finally:
+            self.server.write_lock.release()
+
+    def _post(self):
         try:
             if self.headers.get_content_type() != 'application/json':
                 raise ProcessingError('请求内容格式不正确。')
@@ -252,7 +285,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ProcessingError('请求内容不正确。')
             controller = self.server.controller
-            if self.path == '/api/blg':
+            if self.path in ('/api/update-check', '/api/update-install'):
+                self._update_app(data)
+            elif self.path == '/api/blg':
                 if not data.get('price'):
                     data['price'] = controller.state().get('cartons')
                 snapshot = store_snapshot(controller.blg_dir, data)
@@ -293,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def create_server(local_dir: Path, port=0, **browser_options):
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server.restart_key = None
+    server.write_lock = threading.Lock()
     server.token = secrets.token_hex(32)
     server.controller = Controller(local_dir, **browser_options)
     return server

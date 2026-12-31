@@ -1,6 +1,7 @@
 """Build a clean Windows x64 archive using official CPython and binary wheels."""
 import hashlib
 import platform
+import runpy
 import shutil
 import subprocess
 import sys
@@ -12,10 +13,10 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.local' / 'release315'
-VERSION = '0.4.3'
+VERSION = runpy.run_path(str(ROOT / 'snc_assistant/__init__.py'))['__version__']
 EMBED = 'python-3.15.3-embed-amd64.zip'
 SHA256 = '7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50'
-APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'browser.py', 'browser_driver.cjs',
+APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'update.py', 'browser.py', 'browser_driver.cjs',
              'detail.py', 'planning.py', 'workbook.py', 'blg.py', 'web/index.html', 'web/style.css',
              'web/shared.js', 'web/matrix.js', 'web/scenario.js', 'web/valuation.js', 'web/app.js')
 
@@ -52,7 +53,7 @@ def build():
             target = base / 'snc_assistant' / file
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / 'snc_assistant' / file, target)
-        for file in ('Start.cmd', 'requirements.txt', 'docs/业务试用说明.txt', 'docs/试用反馈表.txt',
+        for file in ('Start.cmd', 'launcher.py', 'requirements.txt', 'docs/业务试用说明.txt', 'docs/试用反馈表.txt',
                      'docs/周表操作指南.md', 'docs/技术说明与部署指南.md'):
             shutil.copy2(ROOT / file, base)
         subprocess.run([str(runtime / 'python.exe'), '-B', '-c',

@@ -49,7 +49,8 @@ const tag=(b,t=txt[b])=>`<span class="badge ${b}">${esc(t)}</span>`
 const numWeek=w=>String(w).replace(/^W:(\d+)\.(\d+)$/,'$2 W$1').replace(/^Initial$/,'初始值')
 const source=()=>`<span class="filename">${esc(summary.source_name)}</span> · DE01 · ${rows.length} 个料号`
 const brand=()=>`<div class="brand"><span class="mark">${icon('logo')}</span>SNC <span class="subbrand">Hansgrohe</span></div>`
-const action=()=>`<div class="actions">${btn('stock','BLG 金额','','blue')}<button data-act="more" class="round" aria-label="说明与记录">${icon('info')}</button><button class="primary" data-act="import">${icon('add')}导入周表</button></div>`
+const updateButton=()=>btn('update','检查更新','','blue updateButton')
+const action=()=>`<div class="actions">${updateButton()}${btn('stock','BLG 金额','','blue')}<button data-act="more" class="round" aria-label="说明与记录">${icon('info')}</button><button class="primary" data-act="import">${icon('add')}导入周表</button></div>`
 const topbar=()=>`<header><div class="wide line">${brand()}${action()}</div></header>`
 const search=()=>`<label class="search">${icon('search')}<input type="search" aria-label="搜索料号" id="search" placeholder="搜索料号" value="${esc(query)}"></label>`
 const period=()=>`<select aria-label="筛选周次" id="week"><option value="">全部周次</option>${weeks.filter(w=>!shippingView||w!=='Initial').map(w=>`<option value="${esc(w)}" ${week===w?'selected':''}>${esc(numWeek(w))}</option>`).join('')}</select>`
@@ -70,7 +71,7 @@ function detail(id,i){
 }
 function table(headers,body){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(c=>`<td>${n(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
 function render(){stage.innerHTML=variants[current]()}
-function frame(view){if(!data)return `<main class="welcome"><div class="mark">${icon('logo')}</div><h1>SNC 库存复核</h1><p>选择一份 SNC 周表，查看补单和出货提醒。</p>${btn('import','导入周表','','primary')}${btn('stock','BLG 金额','','blue')}</main>`
+function frame(view){if(!data)return `<header><div class="wide line">${brand()}${updateButton()}</div></header><main class="welcome"><div class="mark">${icon('logo')}</div><h1>SNC 库存复核</h1><p>选择一份 SNC 周表，查看补单和出货提醒。</p>${btn('import','导入周表','','primary')}${btn('stock','BLG 金额','','blue')}</main>`
  if(data['筛选清单']){const [h,...r]=data['筛选清单'];return topbar()+`<main class="wide"><h1>发货清单</h1><p>${esc(summary.source_name)} · 匹配 ${r.length} 条</p><div class="panel">${table(h,r.slice(page*40,page*40+40))}${paging(r.length,40)}</div></main>`}
  return view()}
 const variants=[()=>frame(shippingView?shipping:matrix)]
