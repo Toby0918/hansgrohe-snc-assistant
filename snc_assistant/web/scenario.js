@@ -112,7 +112,7 @@ function live(){
  const b=simulatedBand(value,x.m[1][i],x.m[2][i])
  const size=x.a[7],gap=adjusted(Math.max(0,x.m[1][i]-value))
  const count=size?Math.ceil(gap/size):0
- const risk=gap?` · 尚缺 ${n(gap)} 件`+(size?(value+count*size>x.m[2][i]?' · 整箱超限':` · ${count} 箱`):' · 箱规待核'):''
+ const risk=gap?` · 尚缺 ${n(gap)} 件`+(size?(value+count*size>x.m[2][i]?' · 整箱超限':` · 建议补 ${n(count*size)} 套（${count} 箱）`):' · '+esc(packReason(x))):''
  $('#live').innerHTML=`${tag(b)} 预计 ${n(value)} 件${risk}<small>${esc(dispatchText(b,Number.isFinite(old)||v?v:null))}${size&&delta%size?' · 非整箱调整，请核实':''}</small>`
  return delta
 }
@@ -267,25 +267,34 @@ function roll(x){
   const action=qty===null?(over?'整箱超限，待核':'箱规待核'):band==='gray'?'超限，暂停':band!=='green'?'仍需复核':manual?(size&&qty%size?'手填 · 非整箱':'手填试算'):qty?'整箱试算':'无需新增'
   carry=adjusted(carry+(qty??0))
   prev=after
-  return {key,net,qty,after,band,manual,action,formula:formula+(qty===null?'，未追加':`；加 ${n(qty)} = ${n(after)}`)}
+  return {gap,over,suggested,key,net,qty,after,band,manual,action,formula:formula+(qty===null?'，未追加':`；加 ${n(qty)} = ${n(after)}`)}
  })
 }
 function expanded(x,cols){
  const trial=roll(x)
+ const advice=r=>{
+  if(r.manual)return r.action+' · '+n(r.qty)+' 套'
+  if(r.over)return '整箱会超上限，请核对'
+  if(r.qty===null)return packReason(x)
+  if(!r.gap)return r.band==='gray'?'超上限，暂停':r.band==='red'?'核实补货目标':'不用补'
+  return '建议补 '+n(r.qty)+' 套（'+n(r.qty/x.a[7])+' 箱）'
+ }
  const line=(label,cell)=>`<tr class="extra"><td>${label}</td>${cols.map(cell).join('')}</tr>`
  let html=['最低库存','最高库存','计划收货','需求','在途'].map((t,j)=>line(t,i=>j===2?slot(x,i,true):`<td>${n(x.m[j+1][i])}</td>`)).join('')
  const field=(t,fn)=>line(t,i=>trial[i]?fn(trial[i],i):'<td>—</td>')
  html+=field('扣需求后 · 补前',r=>`<td title="${esc(r.formula)}">${n(r.net)}</td>`)
- html+=field('试算增量 · 可改',(r,i)=>`<td class="increment"><button class="${r.manual?'custom':''}" data-act="trial" data-index="${i}" data-val="${esc(x.id)}" title="单击改件数，留空恢复自动">${n(r.qty)}</button></td>`)
- html+=field('补后库存 · 结转',r=>`<td><span class="rolling ${r.band}" title="${esc(r.formula)}">${n(r.after)}</span></td>`)
- html+=field('补单判断',r=>`<td>${r.action}</td>`)
+ html+=field('距离下限',r=>`<td>${r.gap?'还差 '+n(r.gap)+' 套':'已达下限'}</td>`)
+ html+=field('补单建议',r=>`<td class="suggestion"><b>${esc(advice(r))}</b><small>${r.gap?(r.over?'整箱需 '+n(r.suggested)+' 套':x.a[7]?'每箱 '+n(x.a[7])+' 套':'至少需补 '+n(r.gap)+' 套'):''}</small></td>`)
+ html+=field('试补套数 · 可改',(r,i)=>`<td class="increment"><button class="${r.manual?'custom':''}" data-act="trial" data-index="${i}" data-val="${esc(x.id)}" title="单击改套数，留空恢复自动">${r.qty===null?'填数量':n(r.qty)}</button></td>`)
+ html+=field('补后库存 · 结转',r=>`<td><span class="rolling ${r.band}" title="${esc(r.formula)}">${r.qty===null?"未试补 · ":""}${n(r.after)}</span></td>`)
+
  return html+line('出货复核 · 计划',i=>`<td>${n(x.m[9][i])}</td>`)
 }
 function editTrial(el){
  const x=byID.get(el.dataset.val),i=+el.dataset.index,r=roll(x)[i]
  const input=document.createElement('input')
  input.id='trialQty';input.inputMode='numeric';input.value=r.qty??''
- input.setAttribute('aria-label','试算增量，留空恢复自动')
+ input.setAttribute('aria-label','试补套数，留空恢复自动')
  input.placeholder='自动'
  editing={trial:true,x,i,input,el,r}
  el.hidden=true;el.before(input)

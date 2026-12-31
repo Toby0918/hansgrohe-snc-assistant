@@ -34,7 +34,13 @@ function setup(d,r){
  }
  initReview()
  const selected=location.hash.slice(1)
- if(selected&&byID.has(selected))query=openID=selected
+ if(selected&&byID.has(selected)){
+  query=openID=selected
+  requestAnimationFrame(()=>{
+   const index=$('.firstAdvice')?.dataset.index
+   if(openID===selected&&index)$('.cell[data-index="'+index+'"]')?.scrollIntoView({block:'nearest',inline:'center'})
+  })
+ }
  focusWeek=weeks.findIndex((w,i)=>w!=='Initial'&&rows[0].s[i]!=='wait');if(focusWeek<0)focusWeek=0
 }
 function band(x,i){let [s,l,h]=x.m.map(m=>m[i]);return x.m[8][i]==='库存待核'||![s,l,h].every(Number.isFinite)||l>h||l<0?'wait':s<=0?'red':s<l?'orange':s>h?'gray':'green'}
@@ -58,7 +64,7 @@ function detail(id,i){
  const issue=x.s[i]==='wait'&&data['问题记录']?.find(r=>r[0]===id&&r[3]===w)
  const fields=['预计库存','最低库存','最高库存','计划收货','需求','在途','独立补单量','补后库存']
  return `<div class="line"><strong>${esc(numWeek(w))}</strong>${tag(x.s[i])}</div>${issue?`<p class="caution">原表 ${esc(issue[2])} · ${esc(issue[5])}</p>`:''}<div class="facts">${fields.map((t,j)=>`<div><small>${t}</small><b>${n(x.m[j][i])}</b></div>`).join('')}</div>
- <div class="advice">${icon('order')}<div><b>${esc(x.m[8][i])}</b><p>${o?`缺口 ${n(o[6])} 件 · ${o[8]?`${n(o[8])} 箱 × ${n(o[7])} 件 · ${esc(o[12])}`:'暂无可用整箱方案'}`:esc(x.a[8])}</p></div></div>
+ <div class="advice">${icon('order')}<div><b>${esc(x.m[8][i])}</b><p>${o?`距下限还差 ${n(o[6])} 套 · ${o[8]?`建议补 ${n(o[9])} 套（${n(o[8])} 箱 × ${n(o[7])} 套） · ${esc(o[12])}`:x.a[7]?'暂无可用整箱方案':packReason(x)}`:esc(x.a[8])}</p></div></div>
  <div class="advice">${icon('truck')}<div><b>${esc(x.m[9][i])}</b><p>${moveNote}${s?esc(s[9])+' · '+(s[10]!=null?'上次计划 '+n(s[10]):'核对计划收货周与装柜日'):'初始值不参与出货判断'}</p></div></div>
  <small>按目标周独立试算，不能跨周相加。缺值不按零处理。</small>`
 }

@@ -106,6 +106,12 @@ class PlanningTests(unittest.TestCase):
         _, book = self.review(cartons=self.cartons)
         self.assertIsNone(book['补单试算']['J2'].value)
 
+    def test_carton_alias_and_absolute_ratio(self):
+        self.edit(self.cartons, {'A1':'料号 P/N', 'B1':'每箱套数', 'A2':'000123 ',
+                                 'C1':'托盘总数量', 'D1':'箱数/托盘',
+                                 'B2':'=$C$2 / $D$2', 'C2':60, 'D2':3})
+        self.assertEqual(read_cartons(self.cartons)['000123'][0], 20)
+
     def test_ceiling_limits_and_negative_stock(self):
         self.assertEqual(_trial(-5, 10, 20, 10, '')[:3], (2, 20, 15))
         self.assertEqual(_trial(9, 10, 12, 10, '')[:3], (None, None, None))

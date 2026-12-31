@@ -4,8 +4,10 @@ const generated=()=>`<h2>导入周表</h2><p>自动统计文件中的不同料�
 <form id="run"><label>数据来源<select id="kind"><option value="local">已有 SNC 周表</option><option value="browser">从 SNC 自动导出</option></select></label>
 <div id="local">${fileInput('source','Detail / Grid 原始周表')}</div>
 <div id="online" hidden>${btn('browser','打开 SNC 窗口','','blue')}<p>登录并查询全部目标料号，展开指标后返回此页。</p></div>
-<details><summary>箱规、历史周表和日期（可选）</summary>
-${fileInput('cartons','更新装箱率表')}${fileInput('previous','上一份周表')}
+
+${fileInput('cartons','装箱率表（可选，用于按整箱建议补单）')}
+<small>这里选择周表要用的装箱率表。只在 BLG 导入价格表不会更新周表箱规。</small>
+<details><summary>历史周表和核对日期（可选）</summary>${fileInput('previous','上一份周表')}
 <label>核对日期<input type="date" id="date"></label></details>
 <p>${state.cartons?'沿用箱规 · '+esc(state.cartons.split(/[\\/]/).pop()):'未提供箱规时仍显示库存缺口和出货提醒。'}</p>
 <p id="message" role="status"></p><button id="go" class="primary">开始复核</button></form>`
@@ -61,6 +63,7 @@ document.addEventListener('click',async e=>{
   if(target)startEdit(target)
   return
  }
+ case 'shortage':openID=val;render();document.querySelectorAll('.cell').forEach(b=>{if(b.dataset.val===val&&b.dataset.index===index)b.scrollIntoView({block:'center',inline:'center'})});inspect(val,+index);return
  case 'inspect':inspect(val,+index);return
  case 'apply':case 'suggest':case 'move':case 'zero':case 'undo':changePlan(act);return
  case 'clear':edits.clear();overrides.clear();updateGrid();return
@@ -69,6 +72,7 @@ document.addEventListener('click',async e=>{
  case 'backStock':paintStock();return
  case 'stock':await valuation();return
  case 'stockImport':uploadStock();return
+ case 'packs':showPacks();return
  case 'missing':onlyMissing=!onlyMissing;paintStock();return
  case 'tab':clearChoices();tab=val;week='';page=0;break
  case 'expand':{let left=$('.matrix').scrollLeft,top=$('.matrix').scrollTop;openID=openID===val?'':val;render();$('.matrix').scrollTo(left,top);return}
@@ -81,13 +85,13 @@ document.addEventListener('click',async e=>{
  case 'close':modal.close();return
  case 'folder':await api('open-folder',{});return
  case 'browser':await api('browser',{});await refresh();return
- case 'browse':{const v=await api('choose-file',{});if(v.path&&$('#'+val))$('#'+val).value=v.path;return}
+ case 'browse':{const v=await api('choose-file',{});if(v.path&&$('#'+val)){$('#'+val).value=v.path;if(val==='stock')suggestDay()}return}
  }
  repaint()
  }catch(err){if(modal.open&&$('#message'))$('#message').textContent=err.message;else notify(err.message)}
 })
 document.addEventListener('input',e=>{
- const t=e.target;if(t.id==='quantity'){live();return}if(!['filter','search'].includes(t.id))return
+ const t=e.target;if(t.id==='stock'){suggestDay();return}if(t.id==='day'){t.dataset.manual='yes';dayHint();return}if(t.id==='quantity'){live();return}if(!['filter','search'].includes(t.id))return
  const pos=t.selectionStart
  if(t.id==='search'){if(!finishEdit(true))return;query=t.value;page=0;repaint()}
  else{sheetFilter=t.value;sheetPage=0;showSheet(sheetName)}
@@ -96,6 +100,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  if(['mode','kind'].includes(e.target.id))sync()
  if(e.target.id==='week'){week=e.target.value;if(week==='Initial'){clearChoices();showFilters=false}page=0;render()}
+ if(e.target.id==='compareMonth'){compareMonth=e.target.value;paintStock()}
  if(e.target.id==='periodMode'){periodMode=e.target.value;periodKey='';paintStock()}
  if(e.target.id==='periodKey'){periodKey=e.target.value;paintStock()}
 })

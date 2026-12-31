@@ -57,13 +57,18 @@ def read_cartons(path):
         for sheet in book:
             if sheet.max_column > 512:
                 continue
-            headers = [str(c.value).strip() for c in sheet[1]]
+            aliases = {'product':'Product', 'material':'Material', '料号p/n':'料号',
+                       '每箱套数':'单箱数量', '每箱件数':'单箱数量', '每箱数量':'单箱数量'}
+            names = [''.join(str(c.value).split()) for c in sheet[1]]
+            headers = [aliases.get(name.lower(), name) for name in names]
             if '单箱数量' not in headers:
                 continue
             # The supplier template repeats a separate lookup table after dimensions.
             if '高CM' in headers[:21] and headers[-2:] == ['规格', 'T100料号']:
                 headers = headers[:headers.index('高CM') + 1]
-            keys = [h for h in ('Product', '规格', '型号') if h in headers]
+            keys = [h for h in ('Product', 'Material', '料号') if h in headers]
+            if not keys:
+                keys = [h for h in ('规格', '型号') if h in headers]
             if not keys:
                 continue
             if any(headers.count(h) != 1 for h in keys + ['单箱数量']) or sheet.max_row > 100000:
@@ -80,17 +85,24 @@ def read_cartons(path):
                 ids.discard('')
                 cell = row[headers.index('单箱数量')]
                 qty = _positive(cell.value)
-                if cell.coordinate == f'H{cell.row}' and cell.value == f'=I{cell.row}/J{cell.row}' and len(row) >= 10:
-                    units, boxes = _positive(row[8].value), _positive(row[9].value)
-                    if units and boxes and units % boxes == 0:
-                        qty = units // boxes
-                if cell.value == f'=VLOOKUP(C{cell.row},U:V,2,0)' and len(row) >= 22:
+                formula = re.sub(r'[\s$]', '', str(cell.value)).upper()
+                # Accept only the template's same-row quantity / cartons ratio.
+                if cell.column + 2 <= len(row):
+                    units_cell, boxes_cell = row[cell.column], row[cell.column + 1]
+                    ratio = f'={units_cell.coordinate}/{boxes_cell.coordinate}'
+                    supported = (cell.column == 8 or
+                                 headers[cell.column:cell.column+2] == ['托盘总数量','箱数/托盘'])
+                    if supported and formula == ratio:
+                        units, boxes = _positive(units_cell.value), _positive(boxes_cell.value)
+                        if units and boxes and units % boxes == 0:
+                            qty = units // boxes
+                if formula in (f'=VLOOKUP(C{cell.row},U:V,2,0)', f'=VLOOKUP(C{cell.row},U:V,2,FALSE)') and len(row) >= 22:
                     matches = lookup[(row[2].data_type, row[2].value)]
                     qty = next(iter(matches)) if len(matches) == 1 else None
                 for product in ids:
                     entries[product].append((qty if len(ids) == 1 else None, f'{sheet.title}!{cell.coordinate}'))
         if not found:
-            raise ProcessingError('箱规表首行需有 Product、规格或型号，以及单箱数量。')
+            raise ProcessingError('箱规表首行需有 Product、Material、料号、规格或型号，以及单箱数量或每箱套数。')
     finally:
         book.close()
     result = {}

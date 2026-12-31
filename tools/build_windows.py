@@ -12,7 +12,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.local' / 'release315'
-VERSION = '0.4.2'
+VERSION = '0.4.3'
 EMBED = 'python-3.15.3-embed-amd64.zip'
 SHA256 = '7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50'
 APP_FILES = ('__init__.py', '__main__.py', 'app.py', 'browser.py', 'browser_driver.cjs',

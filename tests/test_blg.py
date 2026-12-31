@@ -41,6 +41,16 @@ class StockTests(unittest.TestCase):
         self.assertEqual(latest['week'], prior['week'])
         self.assertGreater(latest['month'], prior['month'])
 
+    def test_price_trace_and_units(self):
+        self.price[0].append('USD/件')
+        self.price[1].append(1.25)
+        result = self.save()
+        self.assertEqual(result['total'], '6.25')
+        self.assertEqual(result['price_sources']['001'],
+                         ['Sheet!B2 · 125 美元/百件', 'Sheet!C2 · 1.25 美元/件'])
+        self.price[1][-1] = 125
+        self.assertEqual(self.save()['missing'], 2)
+
     def test_conflict_and_invalid(self):
         self.price.extend([['001', 300], ['002', 0]])
         self.assertEqual(self.save()['omitted'], 15)

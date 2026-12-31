@@ -95,3 +95,21 @@ form summary{cursor:pointer;color:#066be8;font-weight:500}#go{margin-top:10px}
  .dispatch .task>svg{grid-column:4;grid-row:1}
  .dispatch .task small{font-size:11px}
 }
+
+#stage .matrix .suggestion{background:#edf5ff;color:#0a4a95;padding:9px 12px}
+.suggestion small{display:block;margin-top:4px}
+#stage .matrix td:first-child .firstAdvice{display:block;background:transparent;font-size:11px;color:#995000;padding:0 7px 6px!important;text-align:left}
+#stage .matrix td:first-child .firstAdvice:hover{text-decoration:underline}
+#stage .matrix .slot .explain{opacity:0}
+#stage .matrix .slot:hover .explain,#stage .matrix .slot:focus-within .explain{opacity:1}
+@media(hover:none){#stage .matrix .slot .explain{opacity:1}}
+#stage .matrix .green,#stage .legend i.green{background:#90d88b;color:#113e21}
+#stage .matrix .orange,#stage .legend i.orange{background:#ffa449;color:#5c2600}
+#stage .matrix .red,#stage .legend i.red{background:#fa746a;color:#4d0c0c}
+#stage .matrix .gray,#stage .legend i.gray{background:#bccad3;color:#152935}
+#stage .matrix .wait,#stage .legend i.wait{background:#f0f3f5;color:#546175}
+#stage .matrix .slot .planCell{background:#fff6ab;color:#554600}
+#stage .matrix .slot .cell:not(.wait)~.explain svg{color:#203242}
+.monthPick{display:flex;align-items:center;gap:10px;font-size:14px;margin:14px 0}
+#dayHint{color:#155ca3;line-height:1.55}
+@media(max-width:760px){#stage .matrix td:first-child .firstAdvice{white-space:normal;width:112px}}

@@ -3,7 +3,6 @@ import json
 import re
 from threading import RLock
 
-_snapshot_lock = RLock()
 import shutil
 import uuid
 from collections import defaultdict
@@ -12,6 +11,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 from .workbook import ProcessingError, _identifier_value, _read_source
+
+
+_snapshot_lock = RLock()
 
 
 def _positive_price(value):
@@ -33,7 +35,8 @@ def _tables(path, required, identifiers=(), prices=()):
             h = [' '.join(str(c.value).split()) for c in sheet[1]]
             if identifiers:
                 name = next((key for key in identifiers if key in h), None)
-                field = next((key for key in prices if key in h), None)
+                fields = [key for key in prices if key in h]
+                field = fields[0] if fields else None
                 if not name or not field:
                     continue
                 required = {name, field}
@@ -44,7 +47,10 @@ def _tables(path, required, identifiers=(), prices=()):
             for row in sheet.iter_rows(min_row=2):
                 if any(c.value is not None for c in row):
                     if identifiers:
-                        yield row[h.index(name)], row[h.index(field)], field
+                        for price_field in fields:
+                            if h.count(price_field) != 1:
+                                raise ProcessingError('价格列重复，请核对表头。')
+                            yield row[h.index(name)], row[h.index(price_field)], price_field
                     else:
                         yield {k:row[h.index(k)] for k in required}
     finally:
@@ -60,12 +66,17 @@ def _key(cell):
     return code
 
 
-def prices(path):
+def prices(path, sources=None):
     options = defaultdict(set)
     factors = {'DE01 USD price /100pcs':100, 'USD/件':1}
     for code, cell, field in _tables(path, set(), ('料号 P/N','Material','Product','料号'), factors):
         value = _positive_price(cell.value)
-        options[_key(code)].add(value / factors[field] if value else None)
+        item = _key(code)
+        if sources is not None:
+            unit = '美元/百件' if factors[field] == 100 else '美元/件'
+            raw = format(value, 'f') if value else '无有效价格'
+            sources[item].append(f'{cell.parent.title}!{cell.coordinate} · {raw} {unit}')
+        options[item].add(value / factors[field] if value else None)
     if not options:
         raise ProcessingError('价格表需含料号和 DE01 USD price /100pcs 或 USD/件。')
     return options
@@ -83,7 +94,8 @@ def money(value):
 
 
 def calculate(stock, price_file, day):
-    rates = prices(price_file)
+    sources = defaultdict(list)
+    rates = prices(price_file, sources)
     records = []
     seen = set()
     on = transit = omitted = missing = 0
@@ -106,13 +118,13 @@ def calculate(stock, price_file, day):
         else:
             on_usd += a * rate
             transit_usd += b * rate
-        records.append([item, a, b, a+b, str(rate.normalize()) if rate else None,
+        records.append([item, a, b, a+b, format(rate.normalize(), "f") if rate else None,
                         money((a+b)*rate) if rate else None,
                         '已计价' if rate else '价格冲突' if len(values)>1 else '缺价或无效'])
     if not records:
         raise ProcessingError('库存表需有 Material、BLG在库、在途、Plant、Base Unit 和数据行。')
     return dict(revision=uuid.uuid4().hex, day=day.isoformat(), week=day.strftime('%G-W%V'), month=day.strftime('%Y-%m'),
-                stock=stock.name, price=price_file.name, rows=records, missing=missing,
+                stock=stock.name, price=price_file.name, price_sources=dict(sources), rows=records, missing=missing,
                 on=on, transit=transit, omitted=omitted, on_usd=money(on_usd),
                 transit_usd=money(transit_usd), total=money(on_usd + transit_usd))
 
