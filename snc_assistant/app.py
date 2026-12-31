@@ -73,7 +73,7 @@ class Controller:
             data.setdefault('output_dir', str((self.local_dir / 'runs').resolve()))
             if mode == 'detail' and 'cartons' not in data:
                 data['cartons'] = self.state().get('cartons')
-            for key in ('source', 'previous', 'cartons'):
+            for key in ('source', 'previous', 'cartons', 'reserve_file'):
                 if data.get(key) and (not isinstance(data[key], str) or not Path(data[key]).is_absolute()):
                     raise ProcessingError('来源文件请使用完整的本地文件路径。')
             if not isinstance(data.get('output_dir'), str) or not data['output_dir'].strip():
@@ -85,6 +85,15 @@ class Controller:
                 raise ProcessingError('已有任务正在运行，请等待结束。')
             self._state.update(busy=True, stage='queued', message='任务已开始。')
         self._queue.put((action, dict(data)))
+
+    def save_reserve(self, targets, review):
+        report = json.loads(Path(review['output_file']).read_text(encoding='utf-8'))
+        if not any(row[0] in targets['items'] for row in report.get('复核总览', [])[1:]):
+            raise ProcessingError('备库表与当前周表没有匹配的型号，请检查文件。')
+        dest = self.local_dir / 'reserve-preview.json'
+        temp = dest.with_suffix('.tmp')
+        temp.write_text(json.dumps(targets, ensure_ascii=False), encoding='utf-8')
+        temp.replace(dest)
 
     def _work(self):
         browser = BrowserSession(self.local_dir / 'browser', **self._options)
@@ -112,10 +121,13 @@ class Controller:
                             downloaded = browser.export_due_list(self.local_dir / 'incoming')
                         self._update(stage='processing', message='正在核对库存、箱规和出货计划…' if detail else '正在核对发货记录…')
                         if detail:
+                            targets = read_reserve(data['reserve_file']) if data.get('reserve_file') else None
                             result = process_detail_export(downloaded, Path(output), location=data.get('location', 'DE01'),
                                                            check_date=data.get('check_date'), previous=data.get('previous'),
                                                            cartons=data.get('cartons'),
                                                            expected_products=data.get('expected_products'), web=True)
+                            if targets:
+                                self.save_reserve(targets, result.as_dict())
                             if data.get('cartons') and data['cartons'] != self.state().get('cartons'):
                                 saved = str(result.run_dir / 'cartons' / Path(data['cartons']).name)
                                 self.reference.write_text(json.dumps({'path':saved}), encoding='utf-8')
@@ -297,13 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                 review = controller.state().get('result')
                 if not review:
                     raise ProcessingError('请先导入周表。')
-                report = json.loads(Path(review['output_file']).read_text(encoding='utf-8'))
-                if not any(row[0] in targets['items'] for row in report.get('复核总览', [])[1:]):
-                    raise ProcessingError('备库表与当前周表没有匹配的型号，请检查文件。')
-                dest = controller.local_dir / 'reserve-preview.json'
-                temp = dest.with_suffix('.tmp')
-                temp.write_text(json.dumps(targets, ensure_ascii=False), encoding='utf-8')
-                temp.replace(dest)
+                controller.save_reserve(targets, review)
                 self._respond(200, targets)
             elif self.path == '/api/blg':
                 reserve = None

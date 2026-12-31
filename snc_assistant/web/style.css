@@ -120,3 +120,28 @@ form summary{cursor:pointer;color:#066be8;font-weight:500}#go{margin-top:10px}
  #stage header .actions button{padding:8px 7px;font-size:12px}
  #stage header .actions .primary svg{display:none}
 }
+
+.orderMain{max-width:1000px}
+.orderGrid{display:grid;grid-template-columns:1fr 1fr 1fr 20px;align-items:center;gap:12px;padding:13px 26px;font-variant-numeric:tabular-nums}
+.orderGrid>:nth-child(3){justify-self:end}
+.orderLabels{color:#55647a;background:#f5f7fb;font-size:13px}
+.orderItem{border-bottom:1px solid #e9edf3}
+.orderItem summary{cursor:pointer;list-style:none;color:#243044;font-size:15px}
+.orderItem summary::-webkit-details-marker{display:none}
+.orderItem summary:hover,.orderItem[open] summary{background:#f6faff}
+.orderItem b{background:#e5f1ff;color:#0057b8;padding:6px 13px;border-radius:12px}
+.orderItem svg{color:#748299}
+.orderItem[open] svg{transform:rotate(90deg)}
+.orderMath,.orderPending,.orderEmpty{padding:18px 26px;color:#465771;line-height:1.7}
+.orderMath{background:#f6faff;padding-top:5px}
+.orderMath p{margin:5px 0}
+.orderPending summary{cursor:pointer;color:#944500}
+.orderPending .line{flex-wrap:wrap}
+.orderEmpty{text-align:center;padding:42px 15px}
+@media(max-width:640px){
+ .orderGrid{grid-template-columns:1fr 1fr 1fr 14px;gap:4px;padding:12px 10px;font-size:12px;overflow-wrap:anywhere}
+ .orderItem b{padding:5px 6px}
+ .orderMain .heading,.orderMain .toolbar{flex-wrap:wrap}
+ .orderMain .heading>div,.orderMain h2{width:100%}
+ .orderMath,.orderPending{padding:14px}
+}

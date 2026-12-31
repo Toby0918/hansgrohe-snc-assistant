@@ -282,7 +282,7 @@ function trace(x,i){
 
 // Projected Stock is the closing balance. Its week-to-week movement already nets demand.
 const overrides=new Map()
-function roll(x){
+function roll(x,explain=true){
  const [stock,customerLow,high,plan,demand,transit]=x.m
  const low=x.reserveActive?weeks.map(()=>x.reserve?.target):customerLow
  const size=x.a[7]
@@ -295,12 +295,12 @@ function roll(x){
   const key=x.id+'|'+week
   const need=demand[i],arrival=transit[i]
   let net=adjusted(stock[i]+carry)
-  let formula=`预计 ${n(stock[i])} + 前期试算 ${n(carry)} = ${n(net)}（原预计库存已含当周净变化）`
+  let formula=explain&&`预计 ${n(stock[i])} + 前期试算 ${n(carry)} = ${n(net)}（原预计库存已含当周净变化）`
   if(prev!==null&&Number.isFinite(need)){
    const inbound=Number.isFinite(arrival)?arrival:0
    const other=adjusted(stock[i]-stock[i-1]+need-inbound)
    net=adjusted(prev+inbound+other-need)
-   formula=`上周补后 ${n(prev)}${inbound?' + 在途 '+n(inbound):''}${other?' + 其他净变动 ('+n(other)+')':''} − 需求 ${n(need)} = ${n(net)}`
+   if(explain)formula=`上周补后 ${n(prev)}${inbound?' + 在途 '+n(inbound):''}${other?' + 其他净变动 ('+n(other)+')':''} − 需求 ${n(need)} = ${n(net)}`
   }
   const gap=Math.max(0,low[i]-net)
   const suggested=gap?(size?Math.ceil(gap/size)*size:null):0
@@ -313,7 +313,7 @@ function roll(x){
   const action=qty===null?(over?'整箱超限，待核':'箱规待核'):band==='gray'?'超限，暂停':band!=='green'?'仍需复核':manual?(size&&qty%size?'手填 · 非整箱':'手填试算'):qty?'整箱试算':'无需新增'
   carry=adjusted(carry+(qty??0))
   prev=after
-  return {gap,over,suggested,key,net,qty,after,band,manual,action,formula:formula+(qty===null?'，未追加':`；加 ${n(qty)} = ${n(after)}`)}
+  return {gap,over,suggested,key,net,qty,after,band,manual,action,formula:explain&&formula+(qty===null?'，未追加':`；加 ${n(qty)} = ${n(after)}`)}
  })
 }
 function expanded(x,cols){

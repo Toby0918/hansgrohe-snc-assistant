@@ -5,11 +5,13 @@ const generated=()=>`<h2>导入周表</h2><p>自动统计文件中的不同料�
 <div id="local">${fileInput('source','Detail / Grid 原始周表')}</div>
 <div id="online" hidden>${btn('browser','打开 SNC 窗口','','blue')}<p>登录并查询全部目标料号，展开指标后返回此页。</p></div>
 
-${fileInput('cartons','装箱率表（可选，用于按整箱建议补单）')}
+${fileInput('runReserve','备库计划（首次选择，以后留空沿用）')}
+<details><summary>装箱率、历史周表和核对日期（可选）</summary>
+${fileInput('cartons','装箱率表（核对箱规）')}
 <small>这里选择周表要用的装箱率表。只在 BLG 导入价格表不会更新周表箱规。</small>
-<details><summary>历史周表和核对日期（可选）</summary>${fileInput('previous','上一份周表')}
+${fileInput('previous','上一份周表')}
 <label>核对日期<input type="date" id="date"></label></details>
-<p>${state.cartons?'沿用箱规 · '+esc(state.cartons.split(/[\\/]/).pop()):'未提供箱规时仍显示库存缺口和出货提醒。'}</p>
+<p>${state.cartons?'沿用箱规 · '+esc(state.cartons.split(/[\\/]/).pop()):'整箱建议使用备库表中的每箱套数。'}</p>
 <p id="message" role="status"></p><button id="go" class="primary">开始复核</button></form>`
 function fileInput(id,t){return `<label>${t}<span class="file"><input id="${id}" placeholder="选择文件或粘贴完整路径">${btn('browse','选择',id)}</span></label>`}
 function sync(){
@@ -97,8 +99,10 @@ document.addEventListener('click',async e=>{
  }
  case 'filters':if(showFilters||selectedActions.size||selectedBands.size){clearChoices();showFilters=false}else showFilters=true
  page=0;break
- case 'shipping':resumeShipping();return
- case 'matrixView':shippingView=false;showFilters=!!(selectedActions.size||selectedBands.size);tab='全部';openID='';page=0;break
+ case 'simpleOrders':reset();returnList=null;shippingView=showFilters=false;simpleView=true;break
+ case 'orderWeek':reset();returnList=null;simpleView=shippingView=showFilters=false;query=openID=val;week=weeks[+index];break
+ case 'shipping':simpleView=false;resumeShipping();return
+ case 'matrixView':simpleView=shippingView=false;showFilters=!!(selectedActions.size||selectedBands.size);tab='全部';openID='';page=0;break
  case 'locate':locateWeek(val,+index);return
  case 'trial':{
   const target=el.isConnected?el:document.querySelector('[data-act=trial][data-index="'+index+'"]')
@@ -161,7 +165,7 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='reserveForm'){
   try{
    const result=await api('reserve',{file:$('#reserveFile').value.trim()})
-   if(e.target.isConnected){reserve=result;overrides.clear();recalc();render();reservePanel()}
+   if(e.target.isConnected){reserve=result;overrides.clear();recalc();render();if(simpleView)modal.close();else reservePanel()}
   }catch(err){if(e.target.isConnected)$('#message').textContent=err.message}
   return
  }
@@ -169,8 +173,9 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='stockForm'){await saveStock();return}
  const val=id=>$('#'+id).value.trim()
  const body={mode:'detail',source:val('kind')==='local'?val('source'):'',previous:val('previous'),check_date:val('date')}
+ if(val('runReserve'))body.reserve_file=val('runReserve')
  if(val('cartons'))body.cartons=val('cartons')
- try{await api('run',body);modal.close();notify('正在处理…');await refresh()}catch(err){$('#message').textContent=err.message}
+ try{await api('run',body);if(location.hash)history.replaceState(null,'',location.pathname+location.search);modal.close();notify('正在处理…');await refresh()}catch(err){$('#message').textContent=err.message}
 })
 modal.addEventListener('click',e=>{if(!updating&&e.target===modal&&e.target.closest('dialog')&&!modal.matches(':hover'))modal.close()})
 document.addEventListener('keydown',e=>{
