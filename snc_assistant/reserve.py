@@ -2,6 +2,8 @@
 from math import isfinite
 from pathlib import Path
 
+import uuid
+
 from .workbook import ProcessingError, _identifier_value, _read_source
 
 
@@ -22,6 +24,10 @@ def read_reserve(path):
         if len(matches) != 1:
             raise ProcessingError('请提供一张含型号、最小备库数量和装箱率的备库工作表。')
         sheet, columns = matches[0]
+        names = [str(c.value).strip() for c in sheet[1]]
+        if names.count('单价/套') > 1:
+            raise ProcessingError('单价/套列重复，请确认价格来源。')
+        index = names.index('单价/套') if '单价/套' in names else None
         items = {}
         for row in sheet.iter_rows(min_row=2):
             code, target, pack = (row[i] for i in columns)
@@ -39,8 +45,13 @@ def read_reserve(path):
                         return v
                 return None
             items[key] = dict(target=number(target), pack=number(pack, True), row=code.row)
+            if index is not None:
+                price = row[index]
+                items[key].update(price=str(price.value) if number(price) else None,
+                                  price_cell=price.coordinate)
         if not items:
             raise ProcessingError('没有可读取的备库型号。')
-        return dict(file=path.name, sheet=sheet.title, items=items)
+        return dict(file=path.name, sheet=sheet.title, items=items,
+                    has_prices=index is not None, revision=uuid.uuid4().hex)
     finally:
         book.close()

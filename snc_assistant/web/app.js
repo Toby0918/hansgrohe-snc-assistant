@@ -21,7 +21,7 @@ function sync(){
 }
 let reserve=null
 function reserveUpload(){
- show(`<h2>导入备库表</h2><p>按型号对照周表。只读取最小备库数量和装箱率，公式取文件保存时的值。导入后本机记住这份备库表，后续周表沿用，换表会清空手填试补。</p>
+ show(`<h2>导入备库表</h2><p>按型号对照周表。读取最小备库数量、装箱率和单价/套（如有），BLG 可直接沿用，公式取文件保存时的值。导入后本机记住这份备库表，后续周表沿用，换表会清空手填试补。</p>
  <form id="reserveForm">${fileInput('reserveFile','备库计划 · Excel')}<p id="message" role="status"></p>
  <button class="primary">核对型号</button></form>`)
  $('#reserveFile').required=true
@@ -33,6 +33,7 @@ async function reservePanel(){
  }
  const ids=Object.keys(reserve.items),matched=ids.filter(k=>byID.has(k)).length
  show(`<h2>备库对照 · 试算</h2><p>${esc(reserve.file)} · ${esc(reserve.sheet)} · ${btn('newReserve','更换备库表','','blue')}</p>
+ <p>${reserve.has_prices?'BLG 可复用单价/套（美元 / PCS） · '+Object.values(reserve.items).filter(r=>r.price).length+' 个有效单价':'未读取单价/套，若旧版已导入过，请重新选择一次含单价的备库表。'}</p>
  <p>匹配 ${matched} 个 · 周表未列入备库 ${rows.length-matched} 个 · 备库表独有 ${ids.length-matched} 个</p>
  <div class="toolbar"><select id="reserveWeek" aria-label="备库周次"><option value="">首个低于目标的周次</option>${weeks.map((w,i)=>w==='Initial'?'':`<option value="${i}" ${w===week?'selected':''}>${esc(numWeek(w))}</option>`).join('')}</select>
  <select id="reserveKind" aria-label="备库筛选"><option>全部</option><option>低于目标</option><option>未列入备库</option><option>备库表独有</option><option>目标含小数</option><option>待核</option></select></div>

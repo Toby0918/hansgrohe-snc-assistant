@@ -306,9 +306,15 @@ class Handler(BaseHTTPRequestHandler):
                 temp.replace(dest)
                 self._respond(200, targets)
             elif self.path == '/api/blg':
-                if not data.get('price'):
+                reserve = None
+                if data.get('useReserve'):
+                    saved = controller.local_dir / 'reserve-preview.json'
+                    if not saved.is_file():
+                        raise ProcessingError('请先通过「备库对照」导入含单价/套的备库计划。')
+                    reserve = json.loads(saved.read_text(encoding='utf-8'))
+                elif not data.get('price'):
                     data['price'] = controller.state().get('cartons')
-                snapshot = store_snapshot(controller.blg_dir, data)
+                snapshot = store_snapshot(controller.blg_dir, data, reserve=reserve)
                 self._respond(200, {'day':snapshot['day']})
             elif self.path == '/api/blg-prices':
                 self._respond(200, amend_prices(controller.blg_dir, data))

@@ -93,12 +93,22 @@ def money(value):
     return str(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
 
-def calculate(stock, price_file, day):
+def calculate(stock, price_file, day, reserve=None):
     sources = defaultdict(list)
-    rates = prices(price_file, sources)
+    if reserve is None:
+        rates = prices(price_file, sources)
+        name = price_file.name
+    else:
+        name = reserve['file']
+        rates = {}
+        for code, item in reserve['items'].items():
+            price = _positive_price(item.get('price'))
+            rates[code] = {price}
+            value = f'{price} 美元/PCS' if price else '无有效价格'
+            sources[code].append(f"{reserve['sheet']}!{item['price_cell']} · {value}")
     records = []
     seen = set()
-    on = transit = omitted = missing = 0
+    on = transit = omitted = missing = excluded = 0
     on_usd = transit_usd = Decimal(0)
     for row in _tables(stock, {'Material','BLG在库','在途','Plant','Base Unit'}):
         item = _key(row['Material'])
@@ -107,6 +117,9 @@ def calculate(stock, price_file, day):
         if item in seen:
             raise ProcessingError(f'存在重复料号 {item}，请先核实库存来源。')
         seen.add(item)
+        if reserve is not None and item not in rates:
+            excluded += 1
+            continue
         a, b = _qty(row['BLG在库']), _qty(row['在途'])
         on += a
         transit += b
@@ -121,15 +134,17 @@ def calculate(stock, price_file, day):
         records.append([item, a, b, a+b, format(rate.normalize(), "f") if rate else None,
                         money((a+b)*rate) if rate else None,
                         '已计价' if rate else '价格冲突' if len(values)>1 else '缺价或无效'])
+    if reserve is not None and not any(r[5] is not None for r in records):
+        raise ProcessingError('备库表未匹配到有效单价，请核对型号和单价/套列。原记录未改变。')
     if not records:
         raise ProcessingError('库存表需有 Material、BLG在库、在途、Plant、Base Unit 和数据行。')
     return dict(revision=uuid.uuid4().hex, day=day.isoformat(), week=day.strftime('%G-W%V'), month=day.strftime('%Y-%m'),
-                stock=stock.name, price=price_file.name, price_sources=dict(sources), rows=records, missing=missing,
+                stock=stock.name, price=name, reserve_price=reserve is not None, excluded=excluded, price_sources={k:v for k,v in sources.items() if k in seen}, rows=records, missing=missing,
                 on=on, transit=transit, omitted=omitted, on_usd=money(on_usd),
                 transit_usd=money(transit_usd), total=money(on_usd + transit_usd))
 
 
-def store_snapshot(folder, data):
+def store_snapshot(folder, data, *, reserve=None):
     try:
         day = date.fromisoformat(data['day'])
     except (KeyError, TypeError, ValueError):
@@ -143,7 +158,13 @@ def store_snapshot(folder, data):
         target.parent.mkdir(parents=True)
         shutil.copyfile(path, target)
         return target
-    snap = calculate(preserve('stock'), preserve('price'), day)
+    if reserve is not None:
+        if not reserve.get('has_prices') or not reserve.get('revision') or data.get('reserveRevision') != reserve['revision']:
+            raise ProcessingError('备库表已变更或缺少单价，请刷新后核对。')
+        snap = calculate(preserve('stock'), None, day, reserve)
+        (batch / 'reserve.json').write_text(json.dumps(reserve, ensure_ascii=False), encoding='utf8')
+    else:
+        snap = calculate(preserve('stock'), preserve('price'), day)
     # A correction supersedes this date only. Original files stay in their batch.
     temp = batch / 'snapshot.tmp'
     temp.write_text(json.dumps(snap,ensure_ascii=False),encoding='utf8')

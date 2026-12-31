@@ -51,6 +51,22 @@ class StockTests(unittest.TestCase):
         self.price[1][-1] = 125
         self.assertEqual(self.save()['missing'], 2)
 
+    def test_shared_reserve_prices(self):
+        from snc_assistant.reserve import read_reserve
+        plan = read_reserve(workbook(self.root / 'r.xlsx', [
+            ['型号', '最小备库数量', '装箱率', '单价/套'], ['001', 4, 2, 1.257], ['合计',4,None,None]]))
+        args = dict(day='2026-12-28', stock=workbook(self.root / 's.xlsx', self.stock),
+                    reserveRevision=plan['revision'])
+        folder = self.root / 'history'
+        result = store_snapshot(folder, args, reserve=plan)
+        self.assertEqual((result['total'], result['excluded'], result['missing']), ('6.29', 1, 0))
+        self.assertEqual((result['on'], result['transit'], len(result['rows'])), (3, 2, 1))
+        self.assertEqual(result['price_sources']['001'], ['Sheet!D2 · 1.257 美元/PCS'])
+        args['reserveRevision'] = 'stale'
+        with self.assertRaises(ProcessingError):
+            store_snapshot(folder, args, reserve=plan)
+        self.assertEqual(history(folder)[0]['revision'], result['revision'])
+
     def test_conflict_and_invalid(self):
         self.price.extend([['001', 300], ['002', 0]])
         self.assertEqual(self.save()['omitted'], 15)
